@@ -339,7 +339,9 @@ jobs:
             --title "Ro-Store ${GITHUB_REF_NAME#v}" \
             --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
             --draft
-          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" --jq '.id')"
+          # GitHub's release-by-tag endpoint does not return drafts.
+          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\" and .draft == true) | .id")"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
