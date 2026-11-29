@@ -334,14 +334,13 @@ jobs:
             echo "Release already exists" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Ro-Store ${GITHUB_REF_NAME#v}" \
-            --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
-            --draft
-          # GitHub's release-by-tag endpoint does not return drafts.
-          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\" and .draft == true) | .id")"
+          release_id="$(gh api --method POST \
+            "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="$GITHUB_REF_NAME" \
+            -f name="Ro-Store ${GITHUB_REF_NAME#v}" \
+            -f body="$(cat "docs/releases/${GITHUB_REF_NAME}.md")" \
+            -F draft=true \
+            --jq '.id')"
           [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
