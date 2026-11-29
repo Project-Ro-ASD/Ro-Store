@@ -10,12 +10,15 @@
 
 ## Türkçe
 
-## v1.0.0 — Yayın adayı hazırlığı
+## v1.0.0 — Fedora 44 kararlı sürüm
 
-Kararlı sürümün doğrulama koşulları [v1.0 yayın kaydında](docs/testing/v1.0-release-gate.md),
-kurulum, yükseltme ve sorun giderme adımları [kullanıcı rehberinde](docs/user-guide-v1.0.md)
-yer alır. İmzalı paketler, gerçek Fedora/Ro-ASD kabul testleri ve iki mimarili
-yayın kontrolü tamamlanmadan v1.0.0 yayımlanmış sayılmaz.
+Ro-Store, Fedora 44 üzerinde RPM ve kullanıcı Flathub uygulamalarını tek
+pencereden yönetir. İki mimarili derleme ve Fedora 44 bilgisayarda imzalı beta
+paket kurulumunun kanıtları [v1.0 yayın kaydında](docs/testing/v1.0-release-gate.md),
+kurulum ve sorun giderme adımları [kullanıcı rehberinde](docs/user-guide-v1.0.md)
+yer alır. GitHub sürümündeki RPM'ler imzasız üretici girdileridir; kurulum için
+Ro-Repo'nun imzaladığı kanal paketlerini kullanın. Ro-ASD donanımında temiz
+kurulum ve yükseltme henüz doğrulanmamıştır.
 
 ## v0.9.0 — Performans ve kararlılık
 
@@ -245,14 +248,16 @@ sudo dnf5 remove ro-store
 
 ## English
 
-### v1.0.0 release candidate preparation
+### v1.0.0 Fedora 44 stable release
 
-The [v1.0 release gate](docs/testing/v1.0-release-gate.md) tracks acceptance
-evidence. Installation, upgrade, troubleshooting and known limits are in the
-[user guide](docs/user-guide-v1.0.md). The stable release is pending signed
-packages, workstation and Ro-ASD acceptance, and both architecture checks.
-GitHub release RPMs are unsigned producer inputs; Ro-Repo signs accepted
-packages before they enter Ro-ASD channels.
+The [v1.0 release record](docs/testing/v1.0-release-gate.md) tracks Fedora 44
+acceptance evidence. Installation, upgrade, troubleshooting and known limits
+are in the [user guide](docs/user-guide-v1.0.md). Both architectures passed
+CI, and the centrally signed release candidate was installed on a Fedora 44
+workstation through the verified beta channel. GitHub release RPMs are
+unsigned producer inputs; use Ro-Repo's signed channel packages for
+installation. Clean installation and upgrade on Ro-ASD hardware have not
+yet been validated.
 
 ### v0.9.0 scope
 
