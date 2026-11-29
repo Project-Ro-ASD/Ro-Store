@@ -293,6 +293,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags origin main
           git merge-base --is-ancestor HEAD FETCH_HEAD
 
