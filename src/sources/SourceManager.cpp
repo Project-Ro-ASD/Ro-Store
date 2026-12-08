@@ -748,6 +748,25 @@ void SourceManager::detectSystem()
         << "supported:" << m_supportedSystem;
 }
 
+bool SourceManager::isOfficialRoAsdBetaSource(
+    const QString &baseUrl,
+    const QString &mirrorList
+)
+{
+    // ro-asd-repos 0.1.5+ serves Beta from R2 through a signed
+    // channel pointer. The frozen legacy repo.ro-asd.org tree no
+    // longer receives packages, so it is not accepted.
+    static const QString officialMirrorList =
+        QStringLiteral(
+            "https://packages.ro-asd.org/"
+            "channels/fedora/44/beta/$basearch.txt"
+        );
+
+    return baseUrl.trimmed().isEmpty()
+        && mirrorList.trimmed() == officialMirrorList;
+}
+
+
 void SourceManager::detectRoAsdRepository()
 {
     const QDir repoDirectory(
@@ -768,6 +787,7 @@ void SourceManager::detectRoAsdRepository()
     bool collectingGpgKey = false;
 
     QString baseUrl;
+    QString mirrorList;
     QString gpgCheck;
     QString repoGpgCheck;
 
@@ -857,6 +877,11 @@ void SourceManager::detectRoAsdRepository()
                 continue;
             }
 
+            if (key == QStringLiteral("mirrorlist")) {
+                mirrorList = value;
+                continue;
+            }
+
             if (key == QStringLiteral("gpgcheck")) {
                 gpgCheck = value;
                 continue;
@@ -887,18 +912,6 @@ void SourceManager::detectRoAsdRepository()
         return;
     }
 
-    const auto normalizedUrl =
-        [](QString value) {
-
-            value = value.trimmed();
-
-            while (value.endsWith('/')) {
-                value.chop(1);
-            }
-
-            return value;
-        };
-
     const auto isEnabledValue =
         [](QString value) {
 
@@ -910,12 +923,6 @@ void SourceManager::detectRoAsdRepository()
                 || value == QStringLiteral("yes")
                 || value == QStringLiteral("on");
         };
-
-    const QString expectedBaseUrl =
-        QStringLiteral(
-            "https://repo.ro-asd.org/"
-            "rpm/fedora/44/beta/$basearch"
-        );
 
     const QString expectedMetadataKey =
         QStringLiteral(
@@ -936,8 +943,10 @@ void SourceManager::detectRoAsdRepository()
 
     const bool configurationValid =
         targetSectionCount == 1
-        && normalizedUrl(baseUrl)
-            == expectedBaseUrl
+        && isOfficialRoAsdBetaSource(
+            baseUrl,
+            mirrorList
+        )
         && isEnabledValue(gpgCheck)
         && isEnabledValue(repoGpgCheck)
         && allGpgKeys.contains(
@@ -953,7 +962,8 @@ void SourceManager::detectRoAsdRepository()
             QStringLiteral(
                 "Ro-ASD deposu bulundu ancak "
                 "yapılandırması resmi depo ayarlarıyla "
-                "eşleşmiyor."
+                "eşleşmiyor. ro-asd-repos paketini "
+                "güncelleyin."
             )
         );
 
