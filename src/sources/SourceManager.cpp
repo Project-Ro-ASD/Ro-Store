@@ -9,8 +9,10 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSysInfo>
 #include <QStringList>
+#include <algorithm>
 
 namespace {
 
@@ -41,9 +43,17 @@ QString cleanOsReleaseValue(QString value)
 }
 
 SourceManager::SourceManager(QObject *parent)
+    : SourceManager(QStringLiteral("/usr/bin/dnf5"), parent)
+{
+}
+
+SourceManager::SourceManager(const QString &dnf5Path, QObject *parent)
     : QObject(parent),
       m_repositoryProcess(new QProcess(this)),
-      m_repositoryStateProcess(new QProcess(this))
+      m_repositoryStateProcess(new QProcess(this)),
+      m_rpmRepositoryListProcess(new QProcess(this)),
+      m_rpmRepositoryMutationProcess(new QProcess(this)),
+      m_dnf5Path(dnf5Path)
 {
     connect(
         m_repositoryProcess,
@@ -329,6 +339,81 @@ SourceManager::SourceManager(QObject *parent)
             setChecking(false);
         }
     );
+
+    connect(m_rpmRepositoryListProcess,
+            qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+        m_rpmRepositoriesLoading = false;
+        m_rpmRepositories.clear();
+        const QByteArray output = m_rpmRepositoryListProcess->readAllStandardOutput();
+        const QString error = QString::fromUtf8(m_rpmRepositoryListProcess->readAllStandardError()).trimmed();
+        if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+            m_rpmRepositoriesError = error.isEmpty()
+                ? QStringLiteral("RPM depoları DNF5 üzerinden okunamadı.") : error.left(500);
+            emit rpmRepositoriesChanged();
+            return;
+        }
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(output, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+            m_rpmRepositoriesError = QStringLiteral("DNF5 depo listesi geçerli biçimde dönmedi.");
+            emit rpmRepositoriesChanged();
+            return;
+        }
+        static const QRegularExpression safeId(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"));
+        for (const QJsonValue &value : document.array()) {
+            if (!value.isObject()) continue;
+            const QJsonObject row = value.toObject();
+            const QString id = row.value(QStringLiteral("id")).toString();
+            const QString name = row.value(QStringLiteral("name")).toString().trimmed();
+            const QJsonValue enabled = row.value(QStringLiteral("is_enabled"));
+            if (!safeId.match(id).hasMatch() || name.isEmpty() || !enabled.isBool()) continue;
+            const bool protectedRepo = id == QStringLiteral("fedora") || id == QStringLiteral("updates");
+            m_rpmRepositories.append(QVariantMap{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("name"), name.left(200)},
+                {QStringLiteral("enabled"), enabled.toBool()},
+                {QStringLiteral("protected"), protectedRepo}
+            });
+            if (m_rpmRepositories.size() >= 256) break;
+        }
+        m_rpmRepositoriesError.clear();
+        emit rpmRepositoriesChanged();
+    });
+    connect(m_rpmRepositoryListProcess, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        m_rpmRepositoriesLoading = false;
+        m_rpmRepositories.clear();
+        m_rpmRepositoriesError = QStringLiteral("DNF5 başlatılamadı.");
+        emit rpmRepositoriesChanged();
+    });
+    connect(m_rpmRepositoryMutationProcess,
+            qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+        const QString id = m_rpmRepositoryMutationId;
+        const QString error = QString::fromUtf8(m_rpmRepositoryMutationProcess->readAllStandardError()).trimmed();
+        m_rpmRepositoryMutationId.clear();
+        if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+            m_rpmRepositoriesError = exitCode == 126 || exitCode == 127
+                ? QStringLiteral("Depo değişikliği için yönetici yetkisi verilmedi.")
+                : (error.isEmpty() ? QStringLiteral("RPM deposu değiştirilemedi.") : error.left(500));
+            emit rpmRepositoriesChanged();
+            return;
+        }
+        m_rpmRepositoriesError.clear();
+        emit rpmRepositoriesChanged();
+        Q_UNUSED(id)
+        refreshRpmRepositories();
+        refresh();
+    });
+    connect(m_rpmRepositoryMutationProcess, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        m_rpmRepositoryMutationId.clear();
+        m_rpmRepositoriesError = QStringLiteral("Yetkilendirme işlemi başlatılamadı.");
+        emit rpmRepositoriesChanged();
+    });
 }
 
 bool SourceManager::checking() const
@@ -405,6 +490,68 @@ bool SourceManager::repositoryActionRunning() const
 QString SourceManager::repositoryActionError() const
 {
     return m_repositoryActionError;
+}
+
+QVariantList SourceManager::rpmRepositories() const { return m_rpmRepositories; }
+bool SourceManager::rpmRepositoriesLoading() const { return m_rpmRepositoriesLoading; }
+QString SourceManager::rpmRepositoriesError() const { return m_rpmRepositoriesError; }
+QString SourceManager::rpmRepositoryMutationId() const { return m_rpmRepositoryMutationId; }
+
+void SourceManager::refreshRpmRepositories()
+{
+    if (m_rpmRepositoryListProcess->state() != QProcess::NotRunning
+        || m_rpmRepositoryMutationProcess->state() != QProcess::NotRunning) return;
+    m_rpmRepositoriesLoading = true;
+    m_rpmRepositoriesError.clear();
+    emit rpmRepositoriesChanged();
+    m_rpmRepositoryListProcess->setProgram(m_dnf5Path);
+    m_rpmRepositoryListProcess->setArguments({QStringLiteral("repo"), QStringLiteral("list"),
+                                              QStringLiteral("--all"), QStringLiteral("--json")});
+    m_rpmRepositoryListProcess->setProcessChannelMode(QProcess::SeparateChannels);
+    m_rpmRepositoryListProcess->setStandardInputFile(QProcess::nullDevice());
+    m_rpmRepositoryListProcess->start();
+}
+
+void SourceManager::setRpmRepositoryEnabled(const QString &repoId, bool enabled)
+{
+    if (m_transactionManager && m_transactionManager->property("busy").toBool()) {
+        m_rpmRepositoriesError = QStringLiteral("Paket işlemi sürerken kaynak ayarları değiştirilemez.");
+        emit rpmRepositoriesChanged();
+        return;
+    }
+    if (m_rpmRepositoryMutationProcess->state() != QProcess::NotRunning
+        || m_rpmRepositoryListProcess->state() != QProcess::NotRunning) return;
+    const auto it = std::find_if(m_rpmRepositories.cbegin(), m_rpmRepositories.cend(),
+        [&repoId](const QVariant &value) { return value.toMap().value(QStringLiteral("id")).toString() == repoId; });
+    if (it == m_rpmRepositories.cend()) {
+        m_rpmRepositoriesError = QStringLiteral("Seçilen depo listede bulunamadı; listeyi yenileyin.");
+        emit rpmRepositoriesChanged();
+        return;
+    }
+    const QVariantMap row = it->toMap();
+    if (row.value(QStringLiteral("protected")).toBool()) {
+        m_rpmRepositoriesError = QStringLiteral("Fedora temel depoları kapatılamaz.");
+        emit rpmRepositoriesChanged();
+        return;
+    }
+    if (row.value(QStringLiteral("enabled")).toBool() == enabled) return;
+    static const QRegularExpression safeId(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"));
+    if (!safeId.match(repoId).hasMatch()) return;
+    const QString pkexec = QStringLiteral("/usr/bin/pkexec");
+    const QString helper = QStringLiteral("/usr/libexec/ro-store/ro-store-repo-helper");
+    if (!QFileInfo::exists(pkexec) || !QFileInfo::exists(helper)) {
+        m_rpmRepositoriesError = QStringLiteral("Depo ayar yardımcısı sistemde bulunamadı.");
+        emit rpmRepositoriesChanged();
+        return;
+    }
+    m_rpmRepositoriesError.clear();
+    m_rpmRepositoryMutationId = repoId;
+    emit rpmRepositoriesChanged();
+    m_rpmRepositoryMutationProcess->setProgram(pkexec);
+    m_rpmRepositoryMutationProcess->setArguments({helper, QStringLiteral("--set-repository"), repoId,
+        enabled ? QStringLiteral("--enable") : QStringLiteral("--disable")});
+    m_rpmRepositoryMutationProcess->setStandardInputFile(QProcess::nullDevice());
+    m_rpmRepositoryMutationProcess->start();
 }
 
 void SourceManager::executeRoAsdAction()

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -108,6 +108,7 @@ qt_add_qml_module(ro-store
         qml/pages/FlatpakPage.qml
         qml/pages/InstalledSoftwarePage.qml
         qml/pages/SoftwareHistoryPage.qml
+        qml/pages/SourceSettingsPage.qml
         qml/pages/FlatpakDetailPage.qml
         qml/components/AppCard.qml
         qml/components/ThemeMetrics.qml
@@ -242,4 +243,15 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-catalog-cache-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-catalog-cache-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
     add_test(NAME catalog-cache COMMAND ro-store-catalog-cache-test)
+
+    qt_add_executable(ro-store-source-settings-test
+        tests/sources/test_repository_settings.cpp
+        src/sources/SourceManager.cpp
+        src/sources/SourceManager.h
+    )
+    target_include_directories(ro-store-source-settings-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(ro-store-source-settings-test PRIVATE
+        RO_STORE_TEST_DNF_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/sources/fake_dnf5.py")
+    target_link_libraries(ro-store-source-settings-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME source-settings COMMAND ro-store-source-settings-test)
 endif()

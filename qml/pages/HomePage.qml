@@ -64,6 +64,7 @@ Item {
     signal flatpakRequested()
     signal installedSoftwareRequested()
     signal softwareHistoryRequested()
+    signal sourceSettingsRequested()
     signal repositoryActionRequested()
 
     StackView.onActivated: {
@@ -308,6 +309,14 @@ Item {
                 height: Math.max(42, metrics.fontPx(42))
                 text: "Flatpak / Flathub mağazasını keşfet  →"
                 onClicked: page.flatpakRequested()
+            }
+
+            ThemedActionButton {
+                x: page.sideMargin
+                width: page.contentWidth
+                height: Math.max(42, metrics.fontPx(42))
+                text: "Yazılım kaynaklarını yönet  →"
+                onClicked: page.sourceSettingsRequested()
             }
 
             ThemedActionButton {

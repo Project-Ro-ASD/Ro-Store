@@ -11,11 +11,11 @@
   <action id="org.projectro.RoStore.repository.manage">
 
     <description>
-      Manage the official Ro-ASD software repository
+      Manage software repository settings
     </description>
 
     <message>
-      Authentication is required to configure the Ro-ASD software repository
+      Authentication is required to change system software repository settings
     </message>
 
     <defaults>

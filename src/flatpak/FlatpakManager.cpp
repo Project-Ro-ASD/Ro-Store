@@ -72,6 +72,10 @@ FlatpakManager::~FlatpakManager()
         m_process->kill();
         m_process->waitForFinished(2000);
     }
+    if (m_remoteSettingsProcess && m_remoteSettingsProcess->state() != QProcess::NotRunning) {
+        m_remoteSettingsProcess->kill();
+        m_remoteSettingsProcess->waitForFinished(1000);
+    }
     releaseLock();
 }
 void FlatpakManager::setTransactionManager(QObject *manager) {
@@ -145,6 +149,7 @@ void FlatpakManager::enqueueRead(const QString &kind, const QStringList &args, i
 }
 void FlatpakManager::refresh() {
     if (!m_available) { fail(QStringLiteral("Flatpak kurulu değil.")); return; }
+    if (m_remoteMutationRunning) return;
     if (m_busy || m_loading || m_process) return;
     m_loading = true;
     m_recoveryChecked = false;
@@ -156,7 +161,8 @@ void FlatpakManager::refresh() {
     m_updates.clear();
     for (const QString &scope : scopes) {
         enqueueRead(QStringLiteral("remotes:") + scope,
-                    {scoped(scope), QStringLiteral("remotes"), QStringLiteral("--columns=name,url")}, 25000);
+                    {scoped(scope), QStringLiteral("remotes"), QStringLiteral("--show-disabled"),
+                     QStringLiteral("--columns=name,url,options")}, 25000);
         enqueueRead(QStringLiteral("installed:") + scope,
                     {scoped(scope), QStringLiteral("list"), QStringLiteral("--app"),
                      QStringLiteral("--columns=application,name,version,origin,branch,arch,size")}, 30000);
@@ -171,8 +177,9 @@ void FlatpakManager::refresh() {
     runNext();
 }
 void FlatpakManager::loadCatalog(const QString &scope, const QString &remote) {
-    if (!safeScope(scope) || !safeRemote(remote) || m_busy || m_loading || m_process) return;
-    if (!hasRemote(scope, remote)) { fail(QStringLiteral("Seçilen Flatpak deposu bu kapsamda bulunamadı.")); return; }
+    if (!safeScope(scope) || !safeRemote(remote) || m_busy || m_loading || m_process
+        || m_remoteMutationRunning) return;
+    if (!isRemoteEnabled(scope, remote)) { fail(QStringLiteral("Seçilen Flatpak deposu yok veya devre dışı.")); return; }
     m_catalog.clear();
     m_loading = true;
     enqueueRead(QStringLiteral("catalog:") + scope + QLatin1Char(':') + remote,
@@ -190,8 +197,88 @@ bool FlatpakManager::hasRemote(const QString &scope, const QString &remote) cons
     }
     return false;
 }
+bool FlatpakManager::isRemoteEnabled(const QString &scope, const QString &remote) const {
+    for (const QVariant &v : m_sources) {
+        const auto row = v.toMap();
+        if (row.value(QStringLiteral("scope")) == scope
+            && row.value(QStringLiteral("name")) == remote)
+            return row.value(QStringLiteral("enabled"), true).toBool();
+    }
+    return false;
+}
+void FlatpakManager::setRemoteEnabled(const QString &scope, const QString &remote, bool enabled) {
+    if (!m_available || !safeScope(scope) || !safeRemote(remote)
+        || m_busy || m_loading || m_process || m_remoteMutationRunning || m_outcomeUnknown) return;
+    if (!hasRemote(scope, remote)) {
+        m_remoteMutationError = QStringLiteral("Seçilen Flatpak kaynağı bulunamadı.");
+        emit changed();
+        return;
+    }
+    if (isRemoteEnabled(scope, remote) == enabled) return;
+    if (scope == QStringLiteral("system") && remote == QStringLiteral("fedora")) {
+        m_remoteMutationError = QStringLiteral("Flatpak sistem bileşenlerinin kaynağı kapatılamaz.");
+        emit changed();
+        return;
+    }
+
+    QString program = m_program;
+    QStringList args;
+    if (scope == QStringLiteral("user")) {
+        args = {QStringLiteral("--user"), QStringLiteral("remote-modify"),
+                enabled ? QStringLiteral("--enable") : QStringLiteral("--disable"), remote};
+    } else {
+        const QString helper = QStringLiteral("/usr/libexec/ro-store/ro-store-repo-helper");
+        if (!QFileInfo::exists(QStringLiteral("/usr/bin/pkexec")) || !QFileInfo::exists(helper)) {
+            m_remoteMutationError = QStringLiteral("Sistem Flatpak kaynağı ayar yardımcısı bulunamadı.");
+            emit changed();
+            return;
+        }
+        program = QStringLiteral("/usr/bin/pkexec");
+        args = {helper, QStringLiteral("--set-flatpak-remote"), scope, remote,
+                enabled ? QStringLiteral("--enable") : QStringLiteral("--disable")};
+    }
+
+    auto *process = new QProcess(this);
+    m_remoteSettingsProcess = process;
+    m_remoteMutationRunning = true;
+    m_remoteMutationKey = scope + QLatin1Char(':') + remote;
+    m_remoteMutationError.clear();
+    emit changed();
+    process->setProgram(program);
+    process->setArguments(args);
+    process->setStandardInputFile(QProcess::nullDevice());
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        m_remoteMutationRunning = false;
+        m_remoteMutationKey.clear();
+        m_remoteMutationError = QStringLiteral("Flatpak kaynak ayarı başlatılamadı.");
+        m_remoteSettingsProcess.clear();
+        process->deleteLater();
+        emit changed();
+    });
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            [this, process](int code, QProcess::ExitStatus status) {
+        const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
+        m_remoteMutationRunning = false;
+        m_remoteMutationKey.clear();
+        m_remoteSettingsProcess.clear();
+        process->deleteLater();
+        if (status != QProcess::NormalExit || code != 0) {
+            m_remoteMutationError = code == 126 || code == 127
+                ? QStringLiteral("Yönetici yetkisi verilmedi veya işlem iptal edildi.")
+                : (error.isEmpty() ? QStringLiteral("Flatpak kaynağı değiştirilemedi.") : clean(error));
+            emit changed();
+            return;
+        }
+        m_remoteMutationError.clear();
+        emit changed();
+        refresh();
+    });
+    process->start();
+}
 bool FlatpakManager::isCatalogApp(const QString &scope, const QString &remote, const QString &id) const {
-    if (!safeScope(scope) || !safeRemote(remote) || !safeAppId(id)) return false;
+    if (!safeScope(scope) || !safeRemote(remote) || !safeAppId(id)
+        || !isRemoteEnabled(scope, remote)) return false;
     for (const QVariant &v : m_catalog) {
         const auto row = v.toMap();
         if (row.value(QStringLiteral("scope")) == scope
@@ -236,7 +323,8 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
         fail(QStringLiteral("Sistem değişiklikleri ve Flatpak güncellemeleri bu sürümde salt okunurdur."));
         return false;
     }
-    if (!m_available || !safeScope(scope) || m_busy || m_loading || m_process || m_outcomeUnknown
+    if (!m_available || !safeScope(scope) || m_busy || m_loading || m_process
+        || m_remoteMutationRunning || m_outcomeUnknown
         || !m_queue.isEmpty() || QFile::exists(journalPath())) { fail(QStringLiteral("İşlem başlatılamadı: önceki işlem veya güvenlik kilidi var.")); return false; }
     if (!acquireLock()) { fail(QStringLiteral("RPM işlemi etkin veya güvenlik kilidi var; Flatpak işlemi engellendi.")); return false; }
     // The journal may have been created by another Ro-Store instance while
@@ -464,7 +552,7 @@ void FlatpakManager::parseResponse(const QString &kind, const QByteArray &output
     const QString scope = parts.value(1);
     const QString remote = parts.value(2);
     QStringList keys;
-    if (section == QStringLiteral("remotes")) keys = {QStringLiteral("name"), QStringLiteral("url")};
+    if (section == QStringLiteral("remotes")) keys = {QStringLiteral("name"), QStringLiteral("url"), QStringLiteral("options")};
     if (section == QStringLiteral("installed")) keys = {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("version"), QStringLiteral("origin"), QStringLiteral("branch"), QStringLiteral("architecture"), QStringLiteral("installedSize")};
     if (section == QStringLiteral("updates")) keys = {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("version"), QStringLiteral("origin")};
     if (section == QStringLiteral("catalog")) keys = {QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("version"), QStringLiteral("branch")};
@@ -476,6 +564,9 @@ void FlatpakManager::parseResponse(const QString &kind, const QByteArray &output
             row.insert(QStringLiteral("origin"), remote);
             if (safeAppId(row.value(QStringLiteral("id")).toString())) m_catalog.append(row);
         } else if (section == QStringLiteral("remotes")) {
+            const QStringList options = row.value(QStringLiteral("options")).toString()
+                .split(QLatin1Char(','), Qt::SkipEmptyParts);
+            row.insert(QStringLiteral("enabled"), !options.contains(QStringLiteral("disabled")));
             if (safeRemote(row.value(QStringLiteral("name")).toString())) m_sources.append(row);
         } else if (section == QStringLiteral("installed")) {
             if (safeAppId(row.value(QStringLiteral("id")).toString())) m_installed.append(row);
