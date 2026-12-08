@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -117,6 +117,12 @@ qt_add_qml_module(ro-store
         qml/components/KeyboardActionButton.qml
         qml/components/FlatpakScreenshotViewer.qml
         qml/components/FlatpakOperationPanel.qml
+)
+
+qt_add_resources(ro-store "branding"
+    PREFIX "/branding"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    FILES assets/ro-store.svg
 )
 
 target_link_libraries(ro-store

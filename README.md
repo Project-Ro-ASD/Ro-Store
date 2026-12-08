@@ -10,6 +10,14 @@
 
 ## Türkçe
 
+## v1.2.0 — Modern mağaza ana sayfası
+
+Keşif alanı, uygulama arama ve kategori filtresi, kaynak ve yönetim kısayolları
+yenilenen ana sayfada bir araya gelir. Ro-Store logosu uygulama kaynaklarına
+paketlenir. Arayüz etkin sistem renk paletini ve yazı ölçeğini izler.
+
+Sürüm ve doğrulama ayrıntıları [v1.2.0 yayın notlarında](docs/releases/v1.2.0.md).
+
 ## v1.0.0 — Fedora 44 kararlı sürüm
 
 Ro-Store, Fedora 44 üzerinde RPM ve kullanıcı Flathub uygulamalarını tek
@@ -247,6 +255,13 @@ sudo dnf5 remove ro-store
 ---
 
 ## English
+
+### v1.2.0 — Modern store home screen
+
+Application discovery, unified search, category filtering, source management
+and common store actions now share a refreshed home screen. The Ro-Store logo
+is bundled with the app, and interface colors follow the active system palette.
+See the [v1.2.0 release notes](docs/releases/v1.2.0.md).
 
 ### v1.0.0 Fedora 44 stable release
 
