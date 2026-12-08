@@ -10,6 +10,13 @@
 
 ## Türkçe
 
+## v1.2.1 — Ana sayfa yerleşim düzeltmesi
+
+v1.2.0 modern ana sayfasındaki bölüm yükseklikleri düzeltildi. Üst bar, arama,
+yönetim kısayolları ve uygulama listesi amaçlanan ölçülerinde görüntülenir.
+
+Sürüm notları: [v1.2.1](docs/releases/v1.2.1.md).
+
 ## v1.2.0 — Modern mağaza ana sayfası
 
 Keşif alanı, uygulama arama ve kategori filtresi, kaynak ve yönetim kısayolları
@@ -255,6 +262,12 @@ sudo dnf5 remove ro-store
 ---
 
 ## English
+
+### v1.2.1 — Home screen layout fix
+
+Corrects content sizing so the refreshed header, search, store shortcuts and
+featured apps render at their intended heights. See the
+[v1.2.1 release notes](docs/releases/v1.2.1.md).
 
 ### v1.2.0 — Modern store home screen
 

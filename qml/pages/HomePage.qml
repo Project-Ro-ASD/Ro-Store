@@ -75,6 +75,7 @@ Item {
             RowLayout {
                 x: page.sideMargin
                 width: page.contentWidth
+                height: implicitHeight
                 spacing: metrics.spaceNormal
 
                 Rectangle {
@@ -199,6 +200,7 @@ Item {
             RowLayout {
                 x: page.sideMargin
                 width: page.contentWidth
+                height: implicitHeight
                 spacing: metrics.spaceNormal
 
                 TextField {
@@ -235,6 +237,7 @@ Item {
                 x: page.sideMargin
                 width: page.contentWidth
                 implicitHeight: repoLayout.implicitHeight + metrics.spaceLarge * 2
+                height: visible ? implicitHeight : 0
                 radius: metrics.radiusPanel
                 color: themePalette.alternateBase
                 border.color: themePalette.mid
@@ -284,10 +287,12 @@ Item {
             Column {
                 x: page.sideMargin
                 width: page.contentWidth
+                height: implicitHeight
                 spacing: metrics.spaceNormal
 
                 RowLayout {
                     width: parent.width
+                    height: implicitHeight
                     Label {
                         Layout.fillWidth: true
                         text: "Mağazan"
@@ -305,6 +310,7 @@ Item {
                 Flow {
                     id: actionFlow
                     width: parent.width
+                    height: implicitHeight
                     spacing: metrics.spaceNormal
                     property int columns: page.narrow ? 2 : 4
                     property int tileWidth: Math.max(0, Math.floor((width - (columns - 1) * spacing) / columns))
@@ -363,10 +369,12 @@ Item {
             Column {
                 x: page.sideMargin
                 width: page.contentWidth
+                height: implicitHeight
                 spacing: metrics.spaceNormal
 
                 RowLayout {
                     width: parent.width
+                    height: implicitHeight
                     Label {
                         Layout.fillWidth: true
                         text: "Öne çıkan Ro uygulamaları"
