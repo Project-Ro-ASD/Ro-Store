@@ -10,6 +10,14 @@
 
 ## Türkçe
 
+## v1.2.2 — Depo doğrulama düzeltmesi
+
+Ro-ASD Beta kaynağı artık packages.ro-asd.org üzerindeki resmi R2 kanalına göre
+doğrulanır. Güncel ro-asd-repos paketi kurulu sistemlerde görülen "depo
+yapılandırması eşleşmiyor" uyarısı giderildi.
+
+Sürüm notları: [v1.2.2](docs/releases/v1.2.2.md).
+
 ## v1.2.1 — Ana sayfa yerleşim düzeltmesi
 
 v1.2.0 modern ana sayfasındaki bölüm yükseklikleri düzeltildi. Üst bar, arama,
@@ -262,6 +270,13 @@ sudo dnf5 remove ro-store
 ---
 
 ## English
+
+### v1.2.2 — Repository validation fix
+
+Validates the Ro-ASD Beta source against the official packages.ro-asd.org R2
+channel, so systems with the current ro-asd-repos package no longer report an
+invalid repository configuration. See the
+[v1.2.2 release notes](docs/releases/v1.2.2.md).
 
 ### v1.2.1 — Home screen layout fix
 
