@@ -128,6 +128,12 @@ public:
     QObject *transactionManager() const { return m_transactionManager.data(); }
     void setTransactionManager(QObject *manager) { m_transactionManager = manager; }
 
+    // Official ro-asd-beta definition shipped by ro-asd-repos (R2 channels).
+    static bool isOfficialRoAsdBetaSource(
+        const QString &baseUrl,
+        const QString &mirrorList
+    );
+
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void executeRoAsdAction();
     Q_INVOKABLE void refreshRpmRepositories();

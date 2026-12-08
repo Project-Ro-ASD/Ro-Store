@@ -257,7 +257,8 @@ if(BUILD_TESTING)
     )
     target_include_directories(ro-store-source-settings-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(ro-store-source-settings-test PRIVATE
-        RO_STORE_TEST_DNF_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/sources/fake_dnf5.py")
+        RO_STORE_TEST_DNF_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/sources/fake_dnf5.py"
+        RO_STORE_TEST_BUNDLED_REPO_PATH="${CMAKE_CURRENT_SOURCE_DIR}/packaging/repository/ro-asd.repo")
     target_link_libraries(ro-store-source-settings-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME source-settings COMMAND ro-store-source-settings-test)
 endif()
