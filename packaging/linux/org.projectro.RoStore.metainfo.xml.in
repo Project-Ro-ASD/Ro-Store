@@ -24,6 +24,11 @@
   </developer>
 
   <releases>
+    <release version="1.2.2" date="2026-12-09">
+      <description>
+        <p>Recognize the official Ro-ASD Beta source on packages.ro-asd.org so current Ro-ASD systems no longer report an invalid repository configuration.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-08">
       <description>
         <p>Fix home screen section sizing so the header, search, actions and featured apps display at their intended heights.</p>
