@@ -190,7 +190,9 @@ int main(int argc, char *argv[])
         {QStringLiteral("qaFlatpakDetailPreview"),
          app.arguments().contains(QStringLiteral("--qa-open-flatpak-detail"))},
         {QStringLiteral("qaUpdatesPreview"),
-         app.arguments().contains(QStringLiteral("--qa-open-system-updates"))}
+         app.arguments().contains(QStringLiteral("--qa-open-system-updates"))},
+        {QStringLiteral("qaSourceSettingsPreview"),
+         app.arguments().contains(QStringLiteral("--qa-open-source-settings"))}
     };
     const int sizeIndex = args.indexOf(QStringLiteral("--qa-window-size"));
     if (sizeIndex >= 0 && sizeIndex + 1 < args.size()) {

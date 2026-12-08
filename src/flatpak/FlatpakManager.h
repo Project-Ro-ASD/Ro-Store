@@ -30,6 +30,9 @@ class FlatpakManager : public QObject
     Q_PROPERTY(bool progressAvailable READ progressAvailable NOTIFY changed)
     Q_PROPERTY(int operationProgress READ operationProgress NOTIFY changed)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
+    Q_PROPERTY(bool remoteMutationRunning READ remoteMutationRunning NOTIFY changed)
+    Q_PROPERTY(QString remoteMutationKey READ remoteMutationKey NOTIFY changed)
+    Q_PROPERTY(QString remoteMutationError READ remoteMutationError NOTIFY changed)
     Q_PROPERTY(QVariantList installed READ installed NOTIFY changed)
     Q_PROPERTY(QVariantList updates READ updates NOTIFY changed)
     Q_PROPERTY(QVariantList catalog READ catalog NOTIFY changed)
@@ -58,6 +61,9 @@ public:
     bool progressAvailable() const { return m_progressAvailable; }
     int operationProgress() const { return m_operationProgress; }
     QVariantList sources() const { return m_sources; }
+    bool remoteMutationRunning() const { return m_remoteMutationRunning; }
+    QString remoteMutationKey() const { return m_remoteMutationKey; }
+    QString remoteMutationError() const { return m_remoteMutationError; }
     QVariantList installed() const { return m_installed; }
     QVariantList updates() const { return m_updates; }
     QVariantList catalog() const { return m_catalog; }
@@ -73,6 +79,8 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void loadCatalog(const QString &scope, const QString &remote);
     Q_INVOKABLE bool hasRemote(const QString &scope, const QString &remote) const;
+    Q_INVOKABLE bool isRemoteEnabled(const QString &scope, const QString &remote) const;
+    Q_INVOKABLE void setRemoteEnabled(const QString &scope, const QString &remote, bool enabled);
     Q_INVOKABLE bool isInstalled(const QString &scope, const QString &appId) const;
     Q_INVOKABLE bool isCatalogApp(const QString &scope, const QString &remote, const QString &appId) const;
     Q_INVOKABLE QVariantMap catalogApp(const QString &scope, const QString &remote, const QString &appId) const;
@@ -124,6 +132,7 @@ private:
     QPointer<QObject> m_transactionManager;
     const QString m_program;
     QPointer<QProcess> m_process;
+    QPointer<QProcess> m_remoteSettingsProcess;
     QPointer<QTimer> m_timer;
     QQueue<Task> m_queue;
     Task m_current;
@@ -132,6 +141,7 @@ private:
     bool m_available = false;
     bool m_loading = false;
     bool m_busy = false;
+    bool m_remoteMutationRunning = false;
     bool m_outcomeUnknown = false;
     bool m_recoveryChecked = false;
     bool m_recoveryReadFailed = false;
@@ -149,6 +159,8 @@ private:
     QString m_pendingBeforeCommit;
     std::unique_ptr<QLockFile> m_crossProcessLock;
     QString m_message;
+    QString m_remoteMutationKey;
+    QString m_remoteMutationError;
     QString m_operationLog;
     QVariantList m_sources;
     QVariantList m_installed;

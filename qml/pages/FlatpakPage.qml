@@ -11,9 +11,10 @@ Item {
     property var packageTransactionManager: null
     property var flatpak: null
     readonly property bool blocked: flatpak.busy || flatpak.loading || flatpak.outcomeUnknown
+                                     || flatpak.remoteMutationRunning
     // Depend on the observable source list rather than a Q_INVOKABLE call
     // alone so that visibility and enabled state refresh after each scan.
-    readonly property bool userFlathubReady: {
+    readonly property bool userFlathubConfigured: {
         if (!flatpak) return false
         const allSources = flatpak.sources
         for (let i = 0; i < allSources.length; ++i) {
@@ -22,6 +23,8 @@ Item {
         }
         return false
     }
+    readonly property bool userFlathubReady: flatpak
+        && flatpak.isRemoteEnabled("user", "flathub")
     property string selectedScope: "user"
     property string selectedRemote: "flathub"
     property string requestedAction: ""
@@ -42,7 +45,7 @@ Item {
         if (!flatpak) return result
         const rows = flatpak.sources
         for (var i = 0; i < rows.length; ++i)
-            if (rows[i].scope === scope)
+            if (rows[i].scope === scope && rows[i].enabled)
                 result.push(rows[i].name)
         return result
     }
@@ -372,8 +375,10 @@ Item {
                     wrapMode: Text.WordWrap
                     color: palette.windowText
                     text: page.userFlathubReady
-                          ? "Flathub bu kullanıcı için zaten ekli. Yeni depo eklemeye gerek yok."
-                          : "Bu kullanıcı hesabında Flathub kaynağı bulunamadı. "
+                          ? "Flathub bu kullanıcı için etkin."
+                          : page.userFlathubConfigured
+                            ? "Flathub yapılandırılmış ancak devre dışı. Kaynağı Yazılım kaynakları ayarlarından etkinleştirin."
+                            : "Bu kullanıcı hesabında Flathub kaynağı bulunamadı. "
                             + "Aşağıdaki düğme yalnızca kullanıcı kapsamına Flathub ekler; "
                             + "sistem kapsamındaki Fedora ve Flathub depolarına dokunmaz."
                 }
@@ -381,10 +386,13 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
                     text: page.userFlathubReady
-                          ? "Flathub kullanıcı deposu zaten mevcut"
-                          : "Flathub kullanıcı deposunu ekle"
+                          ? "Flathub kullanıcı deposu etkin"
+                          : page.userFlathubConfigured
+                            ? "Flathub kaynağını ayarlardan etkinleştirin"
+                            : "Flathub kullanıcı deposunu ekle"
                     accented: !page.userFlathubReady
                     enabled: !page.blocked && !page.userFlathubReady
+                             && !page.userFlathubConfigured
                     onClicked: page.request("flathub",
                         {scope:"user", name:"Flathub", origin:"flathub"})
                 }

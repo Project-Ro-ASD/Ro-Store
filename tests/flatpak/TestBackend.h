@@ -17,6 +17,7 @@ private:
     QTemporaryDir m_directory;
     QString m_program;
     QString m_state;
+    QString m_remoteState;
     QString m_journal;
 
     static void writeFile(const QString &path, const QByteArray &content)
@@ -47,7 +48,9 @@ private slots:
         qputenv("XDG_DATA_HOME", (m_directory.path() + QStringLiteral("/data")).toUtf8());
         m_program = m_directory.path() + QStringLiteral("/flatpak-fixture");
         m_state = m_directory.path() + QStringLiteral("/installed");
+        m_remoteState = m_directory.path() + QStringLiteral("/remote-state.json");
         qputenv("RO_STORE_TEST_STATE", m_state.toUtf8());
+        qputenv("RO_STORE_TEST_REMOTE_STATE", m_remoteState.toUtf8());
         QVERIFY(QFile::copy(QStringLiteral(RO_STORE_TEST_FIXTURE_PATH), m_program));
         QVERIFY(QFile::setPermissions(m_program, QFileDevice::ReadOwner | QFileDevice::WriteOwner
                                                 | QFileDevice::ExeOwner));
@@ -60,9 +63,40 @@ private slots:
     void init()
     {
         QFile::remove(m_state);
+        QFile::remove(m_remoteState);
         QFile::remove(m_journal);
         QFile::remove(m_journal + QStringLiteral(".lock"));
         qputenv("RO_STORE_TEST_MODE", "normal");
+    }
+
+    void readsRemoteAvailabilityAndRejectsDisabledCatalog()
+    {
+        FlatpakManager manager(m_program, nullptr);
+        readInventory(manager);
+        QVERIFY(manager.hasRemote(QStringLiteral("user"), QStringLiteral("flathub")));
+        QVERIFY(manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("flathub")));
+        QVERIFY(manager.hasRemote(QStringLiteral("user"), QStringLiteral("disabled-test")));
+        QVERIFY(!manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test")));
+        manager.loadCatalog(QStringLiteral("user"), QStringLiteral("disabled-test"));
+        QVERIFY(!manager.loading());
+        QVERIFY(!manager.isCatalogApp(QStringLiteral("user"), QStringLiteral("disabled-test"),
+                                      QStringLiteral("app.test.Test")));
+    }
+
+    void changesUserRemoteAndRefreshesVerifiedState()
+    {
+        FlatpakManager manager(m_program, nullptr);
+        readInventory(manager);
+        QVERIFY(!manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test")));
+        manager.setRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test"), true);
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.remoteMutationRunning() && !manager.loading(), 10000);
+        QVERIFY(manager.remoteMutationError().isEmpty());
+        QVERIFY(manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test")));
+
+        manager.setRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.remoteMutationRunning() && !manager.loading(), 10000);
+        QVERIFY(manager.remoteMutationError().isEmpty());
+        QVERIFY(!manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("disabled-test")));
     }
 
     void rejectsUnsafeRequests()

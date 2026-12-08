@@ -26,6 +26,7 @@ ApplicationWindow {
     property bool qaUnifiedPreview: false
     property bool qaFlatpakDetailPreview: false
     property bool qaUpdatesPreview: false
+    property bool qaSourceSettingsPreview: false
     property bool exitingFromTray: false
     property var pendingConfirmation: null
 
@@ -59,7 +60,8 @@ ApplicationWindow {
         if (root.exitingFromTray)
             return
         close.accepted = false
-        if (transactionManager.busy || flatpakManager.busy || flatpakManager.verifying) {
+        if (transactionManager.busy || flatpakManager.busy || flatpakManager.verifying
+                || flatpakManager.remoteMutationRunning) {
             exitConfirmation.open()
         } else if (TrayController.available) {
             root.hide()
@@ -80,7 +82,8 @@ ApplicationWindow {
         function onQuitRequested() {
             // Tray quit must honor the same Flatpak transaction and
             // verification guard as the window close button.
-            if (transactionManager.busy || flatpakManager.busy || flatpakManager.verifying) {
+            if (transactionManager.busy || flatpakManager.busy || flatpakManager.verifying
+                    || flatpakManager.remoteMutationRunning) {
                 root.show()
                 root.raise()
                 root.requestActivate()
@@ -107,7 +110,9 @@ ApplicationWindow {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: flatpakManager.busy || flatpakManager.verifying
+                text: flatpakManager.remoteMutationRunning
+                      ? "Flatpak kaynak ayarı uygulanıyor. İşlemin tamamlanması için uygulamayı açık tutun."
+                      : flatpakManager.busy || flatpakManager.verifying
                       ? "Flatpak işlemi veya sonuç doğrulaması devam ediyor. İşlemi yarıda bırakmamak için uygulamayı açık tutun ya da arka planda sürdürün."
                       : "Paket işlemi veya sistem güncelleme planı / çevrimdışı hazırlığı sürüyor. Uygulamadan tamamen çıkmak DNF5 işlem sonucunu belirsiz bırakabilir. Devam etmek istediğinize emin misiniz?"
             }
@@ -136,6 +141,7 @@ ApplicationWindow {
                     height: Math.max(38, implicitHeight)
                     text: "Yine de çık (işlem kesilebilir)"
                     enabled: !flatpakManager.busy && !flatpakManager.verifying
+                             && !flatpakManager.remoteMutationRunning
                     onClicked: {
                         exitConfirmation.close()
                         root.exitingFromTray = true
@@ -272,6 +278,7 @@ ApplicationWindow {
 
     SourceManager {
         id: sourceManager
+        transactionManager: transactionManager
     }
 
     FlatpakManager {
@@ -457,6 +464,7 @@ ApplicationWindow {
             onFlatpakRequested: stackView.push(flatpakPageComponent)
             onInstalledSoftwareRequested: stackView.push(installedSoftwarePageComponent)
             onSoftwareHistoryRequested: stackView.push(softwareHistoryPageComponent)
+            onSourceSettingsRequested: stackView.push(sourceSettingsPageComponent)
 
             onAppSelected: function(title, summary, description, category, version, packageName, iconUrl) {
                 stackView.push(detailPageComponent, {
@@ -522,6 +530,16 @@ ApplicationWindow {
     Component {
         id: softwareHistoryPageComponent
         SoftwareHistoryPage {
+            onBackRequested: stackView.pop()
+        }
+    }
+
+    Component {
+        id: sourceSettingsPageComponent
+        SourceSettingsPage {
+            sourceManager: sourceManager
+            flatpak: flatpakManager
+            packageTransactionManager: transactionManager
             onBackRequested: stackView.pop()
         }
     }
@@ -629,6 +647,8 @@ ApplicationWindow {
             flatpakManager.refresh()
         if (qaUpdatesPreview)
             stackView.push(systemUpdatesPageComponent)
+        if (qaSourceSettingsPreview)
+            stackView.push(sourceSettingsPageComponent)
         sourceManager.refresh()
 
         catalogModel.load(

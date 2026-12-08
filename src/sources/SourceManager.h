@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
+#include <QVariantList>
 
 class QProcess;
 
@@ -93,8 +95,15 @@ public:
         NOTIFY repositoryActionErrorChanged
     )
 
+    Q_PROPERTY(QVariantList rpmRepositories READ rpmRepositories NOTIFY rpmRepositoriesChanged)
+    Q_PROPERTY(bool rpmRepositoriesLoading READ rpmRepositoriesLoading NOTIFY rpmRepositoriesChanged)
+    Q_PROPERTY(QString rpmRepositoriesError READ rpmRepositoriesError NOTIFY rpmRepositoriesChanged)
+    Q_PROPERTY(QString rpmRepositoryMutationId READ rpmRepositoryMutationId NOTIFY rpmRepositoriesChanged)
+    Q_PROPERTY(QObject *transactionManager READ transactionManager WRITE setTransactionManager)
+
 public:
     explicit SourceManager(QObject *parent = nullptr);
+    SourceManager(const QString &dnf5Path, QObject *parent);
 
     bool checking() const;
     bool supportedSystem() const;
@@ -112,9 +121,17 @@ public:
 
     bool repositoryActionRunning() const;
     QString repositoryActionError() const;
+    QVariantList rpmRepositories() const;
+    bool rpmRepositoriesLoading() const;
+    QString rpmRepositoriesError() const;
+    QString rpmRepositoryMutationId() const;
+    QObject *transactionManager() const { return m_transactionManager.data(); }
+    void setTransactionManager(QObject *manager) { m_transactionManager = manager; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void executeRoAsdAction();
+    Q_INVOKABLE void refreshRpmRepositories();
+    Q_INVOKABLE void setRpmRepositoryEnabled(const QString &repoId, bool enabled);
 
 signals:
     void checkingChanged();
@@ -123,6 +140,7 @@ signals:
 
     void repositoryActionRunningChanged();
     void repositoryActionErrorChanged();
+    void rpmRepositoriesChanged();
 
 private:
     void detectSystem();
@@ -163,8 +181,16 @@ private:
 
     QProcess *m_repositoryProcess = nullptr;
     QProcess *m_repositoryStateProcess = nullptr;
+    QProcess *m_rpmRepositoryListProcess = nullptr;
+    QProcess *m_rpmRepositoryMutationProcess = nullptr;
+    QString m_dnf5Path;
+    QPointer<QObject> m_transactionManager;
 
     bool m_repositoryStateQueryPending = false;
     bool m_repositoryActionRunning = false;
     QString m_repositoryActionError;
+    QVariantList m_rpmRepositories;
+    bool m_rpmRepositoriesLoading = false;
+    QString m_rpmRepositoriesError;
+    QString m_rpmRepositoryMutationId;
 };
