@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.2.0
+Version:        1.2.1
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -47,7 +47,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.2.0.md
+%doc docs/releases/v1.2.1.md
 %{_bindir}/ro-store
 %{_libexecdir}/ro-store/ro-store-repo-helper
 %{_datadir}/applications/org.projectro.RoStore.desktop
@@ -56,6 +56,8 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/polkit-1/actions/org.projectro.RoStore.repository.policy
 
 %changelog
+* Tue Dec 08 2026 Project Ro-ASD - 1.2.1-1
+- Set explicit content heights for home screen layout sections.
 * Tue Dec 08 2026 Project Ro-ASD - 1.2.0-1
 - Redesign the home screen around system-themed discovery, search and app management.
 - Bundle the Ro-Store brand mark in the application UI.

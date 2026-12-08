@@ -24,6 +24,11 @@
   </developer>
 
   <releases>
+    <release version="1.2.1" date="2026-12-08">
+      <description>
+        <p>Fix home screen section sizing so the header, search, actions and featured apps display at their intended heights.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-08">
       <description>
         <p>Refresh the home screen with system-themed application discovery, unified search, source shortcuts and the full Ro-Store logo.</p>
