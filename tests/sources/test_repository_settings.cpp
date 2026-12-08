@@ -38,6 +38,48 @@ private slots:
         manager.setRpmRepositoryEnabled(QStringLiteral("missing"), false);
         QCOMPARE(manager.rpmRepositoriesError(), QStringLiteral("Seçilen depo listede bulunamadı; listeyi yenileyin."));
     }
+
+    void acceptsOnlyOfficialR2BetaSource()
+    {
+        const QString official =
+            QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/beta/$basearch.txt");
+        QVERIFY(SourceManager::isOfficialRoAsdBetaSource(QString(), official));
+        QVERIFY(SourceManager::isOfficialRoAsdBetaSource(QString(), QStringLiteral("  ") + official));
+
+        // Frozen legacy repository and look-alike sources are rejected.
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(
+            QStringLiteral("https://repo.ro-asd.org/rpm/fedora/44/beta/$basearch/"), QString()));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(
+            QStringLiteral("https://example.org/ro-asd/"), official));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(
+            QString(), QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/dev/$basearch.txt")));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(
+            QString(), QStringLiteral("http://packages.ro-asd.org/channels/fedora/44/beta/$basearch.txt")));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(QString(), QString()));
+    }
+
+    void bundledRepositoryMatchesOfficialBetaSource()
+    {
+        QFile file(QStringLiteral(RO_STORE_TEST_BUNDLED_REPO_PATH));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        bool inBeta = false;
+        QString baseUrl;
+        QString mirrorList;
+        while (!file.atEnd()) {
+            const QString line = QString::fromUtf8(file.readLine()).trimmed();
+            if (line.startsWith(QLatin1Char('['))) {
+                inBeta = line == QStringLiteral("[ro-asd-beta]");
+                continue;
+            }
+            if (!inBeta)
+                continue;
+            if (line.startsWith(QStringLiteral("baseurl=")))
+                baseUrl = line.mid(8);
+            else if (line.startsWith(QStringLiteral("mirrorlist=")))
+                mirrorList = line.mid(11);
+        }
+        QVERIFY(SourceManager::isOfficialRoAsdBetaSource(baseUrl, mirrorList));
+    }
 };
 
 QTEST_GUILESS_MAIN(RepositorySettingsTest)
