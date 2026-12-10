@@ -34,6 +34,7 @@
 #include "packages/PackageTransaction.h"
 #include "packages/PackageTransactionModel.h"
 #include "packages/PackageTransactionManager.h"
+#include "packages/TransferEstimator.h"
 
 // QML Image does not resolve stock icon names on its own. Qt's QIcon theme
 // lookup preserves Plasma/KDE theme selection and supplies a normal pixmap.
@@ -158,6 +159,8 @@ int main(int argc, char *argv[])
         "PackageTransactionManager"
     );
 
+    qmlRegisterType<TransferEstimator>("RoStore", 1, 0, "TransferEstimator");
+
     qmlRegisterUncreatableType<PackageTransaction>(
         "RoStore",
         1,
@@ -192,7 +195,9 @@ int main(int argc, char *argv[])
         {QStringLiteral("qaUpdatesPreview"),
          app.arguments().contains(QStringLiteral("--qa-open-system-updates"))},
         {QStringLiteral("qaSourceSettingsPreview"),
-         app.arguments().contains(QStringLiteral("--qa-open-source-settings"))}
+         app.arguments().contains(QStringLiteral("--qa-open-source-settings"))},
+        {QStringLiteral("qaDrawerPreview"),
+         app.arguments().contains(QStringLiteral("--qa-open-drawer"))}
     };
     const int sizeIndex = args.indexOf(QStringLiteral("--qa-window-size"));
     if (sizeIndex >= 0 && sizeIndex + 1 < args.size()) {
@@ -202,6 +207,24 @@ int main(int argc, char *argv[])
             initialProperties.insert(QStringLiteral("width"), match.captured(1).toInt());
             initialProperties.insert(QStringLiteral("height"), match.captured(2).toInt());
         }
+    }
+    // QA önizlemesi: sahte (hiçbir backend'e bağlı olmayan) indirme durumu; yalnız
+    // kenar çubuğundaki indirme kartını görsel olarak denemek içindir.
+    if (args.contains(QStringLiteral("--qa-download-preview"))) {
+        auto *preview = new PackageTransaction(
+            QStringLiteral("firefox"), PackageTransaction::Operation::Install,
+            QStringLiteral("fedora"), &app);
+        preview->setState(PackageTransaction::State::Downloading);
+        preview->setTotalBytes(900ull * 1024 * 1024);
+        preview->setDownloadedBytes(412ull * 1024 * 1024 + 512 * 1024);
+        preview->setProgress(45);
+        preview->setDownloadSpeedBytesPerSecond(
+            static_cast<qulonglong>(3.4 * 1024 * 1024));
+        initialProperties.insert(QStringLiteral("qaPreviewTransaction"),
+                                 QVariant::fromValue(static_cast<QObject *>(preview)));
+        initialProperties.insert(QStringLiteral("qaPreviewQueue"),
+                                 QVariantList{QStringLiteral("vlc"), QStringLiteral("gimp"),
+                                              QStringLiteral("inkscape")});
     }
     engine.setInitialProperties(initialProperties);
 

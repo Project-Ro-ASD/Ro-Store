@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import RoStore 1.0
 import "pages"
 import "components"
@@ -27,8 +28,95 @@ ApplicationWindow {
     property bool qaFlatpakDetailPreview: false
     property bool qaUpdatesPreview: false
     property bool qaSourceSettingsPreview: false
+    property bool qaDrawerPreview: false
+    // QA: sahte indirme kartı (gerçek işlem yok). main.cpp --qa-download-preview ile doldurur.
+    property var qaPreviewTransaction: null
+    property var qaPreviewQueue: []
     property bool exitingFromTray: false
     property var pendingConfirmation: null
+
+    // Kalıcı kenar çubuğu durumu. Bölüm anahtarları: home, explore, installed,
+    // updates, settings. İndirmeler ve ayrıntı sayfaları bölüm vurgusunu değiştirmez.
+    property string currentSection: "home"
+    property string currentCategory: ""
+    readonly property bool compactLayout: width < 760
+
+    // Keşfet hedefi. Aşama 2'de bu sinyal gerçek Keşfet sayfasına bağlanacak;
+    // şimdilik tüm kaynaklarda arama sayfasına yönlendirilir.
+    signal exploreRequested(string category, string query)
+
+    function openExplore(category, query) {
+        root.currentCategory = category || ""
+        root.exploreRequested(root.currentCategory, query || "")
+    }
+
+    // Bir bölüm sayfasını yığının tabanına yakın açar. Yığın zaten o bölümün
+    // sayfasındaysa (derinlik 2) hiçbir şey yapmaz.
+    function pushSection(section, component, properties) {
+        root.currentSection = section
+        stackView.push(component, properties || {})
+    }
+
+    function openSection(section) {
+        if (section === "home") {
+            stackView.pop(null)
+            root.currentSection = "home"
+            return
+        }
+        if (root.currentSection === section && stackView.depth === 2)
+            return
+        stackView.pop(null, StackView.Immediate)
+        switch (section) {
+        case "explore":
+            root.openExplore(root.currentCategory, catalogModel.searchText)
+            break
+        case "installed":
+            root.pushSection(section, installedSoftwarePageComponent)
+            break
+        case "updates":
+            root.pushSection(section, systemUpdatesPageComponent)
+            break
+        case "settings":
+            root.pushSection(section, sourceSettingsPageComponent)
+            break
+        }
+    }
+
+    function openSearch(query) {
+        root.currentSection = "explore"
+        stackView.pop(null, StackView.Immediate)
+        stackView.push(unifiedSearchPageComponent, {initialQuery: query})
+    }
+
+    // Kurulu sayısı: RPM uygulamaları (metadata hazırsa) + Flatpak. Hazır değilse
+    // yanıltıcı bir sayı göstermemek için -1 (rozet gizli).
+    readonly property int installedBadgeCount: {
+        if (!installedRpm.applicationMetadataReady)
+            return -1
+        let n = 0
+        const rows = installedRpm.packages
+        for (let i = 0; i < rows.length; ++i)
+            if (rows[i].isApplication)
+                ++n
+        return n + (flatpakManager.installed ? flatpakManager.installed.length : 0)
+    }
+
+    readonly property var sidebarCategories: {
+        const all = catalogModel.categories || []
+        const result = []
+        for (let i = 0; i < all.length; ++i)
+            if (all[i] !== "Tümü")
+                result.push(all[i])
+        return result
+    }
+
+    onExploreRequested: function(category, query) {
+        // Geçici hedef: Aşama 2 Keşfet sayfasını getirene kadar arama sayfası.
+        root.currentSection = "explore"
+        if (category.length > 0)
+            catalogModel.categoryFilter = category
+        stackView.push(unifiedSearchPageComponent, {initialQuery: query})
+    }
 
 
     function formatSize(bytes) {
@@ -94,7 +182,7 @@ ApplicationWindow {
             }
         }
     }
-    color: themePalette.window
+    color: Kirigami.Theme.backgroundColor
 
     Dialog {
         id: exitConfirmation
@@ -247,6 +335,11 @@ ApplicationWindow {
 
     SystemUpdateModel {
         id: backgroundUpdates
+    }
+
+    // Kenar çubuğundaki "Kurulu" sayısı için.
+    InstalledRpmModel {
+        id: installedRpm
     }
 
     Timer {
@@ -427,56 +520,170 @@ ApplicationWindow {
         }
     }
 
-    StackView {
-        id: stackView
+    // Uygulama kabuğu: solda kalıcı kenar çubuğu, sağda üst çubuk + sayfa yığını.
+    // Dar pencerede kenar çubuğu gizlenir ve modal çekmecede açılır.
+    Item {
+        id: shell
         anchors.top: transactionSafetyNotice.visible
                      ? transactionSafetyNotice.bottom : parent.top
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
 
-        initialItem: HomePage {
-            catalog: catalogModel
-            packageTransactionManager: transactionManager
-            sourceManager: sourceManager
+        SidebarNav {
+            id: sidebar
+            visible: !root.compactLayout
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            width: 256
+            currentSection: root.currentSection
+            currentCategory: root.currentCategory
+            categories: root.sidebarCategories
+            installedCount: root.installedBadgeCount
+            updateCount: backgroundUpdates.updateCount
+            transactionManager: transactionManager
+            flatpak: flatpakManager
+            previewTransaction: root.qaPreviewTransaction
+            previewQueue: root.qaPreviewQueue
+            onSectionRequested: function(section) { root.openSection(section) }
+            onCategoryRequested: function(category) { root.openExplore(category, "") }
+            onDownloadsRequested: stackView.push(downloadsPageComponent)
+        }
 
-            onRepositoryActionRequested: {
-                sourceManager.executeRoAsdAction()
+        Rectangle {
+            id: content
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            anchors.left: root.compactLayout ? parent.left : sidebar.right
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
+            Kirigami.Theme.inherit: false
+            color: Kirigami.Theme.backgroundColor
+
+            ToolBar {
+                id: topBar
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                // Sistem araç çubuğu zemini yerine içerik yüzeyi.
+                background: Item {}
+                implicitHeight: 56
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: RoTokens.spaceLg
+                    anchors.rightMargin: RoTokens.spaceLg
+                    spacing: RoTokens.spaceMd
+
+                    ToolButton {
+                        visible: root.compactLayout
+                        icon.name: "application-menu"
+                        text: "Menü"
+                        display: AbstractButton.IconOnly
+                        Accessible.name: "Gezinti menüsünü aç"
+                        onClicked: navDrawer.open()
+                    }
+
+                    Kirigami.SearchField {
+                        id: topSearch
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 560
+                        placeholderText: "Uygulama adı, açıklama veya paket ara"
+                        Accessible.name: "Uygulama ara"
+                        text: catalogModel.searchText
+                        onTextChanged: {
+                            if (catalogModel.searchText !== text)
+                                catalogModel.searchText = text
+                        }
+                        onAccepted: root.openSearch(text)
+                    }
+                    Item { Layout.fillWidth: true }
+                }
             }
 
-            onReloadRequested: {
-                catalogModel.loadChannel("beta")
-            }
+            StackView {
+                id: stackView
+                anchors.top: topBar.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                onDepthChanged: if (depth === 1) root.currentSection = "home"
 
-            onDownloadsRequested: {
-                stackView.push(downloadsPageComponent)
-            }
+                initialItem: HomePage {
+                    catalog: catalogModel
+                    packageTransactionManager: transactionManager
+                    sourceManager: sourceManager
 
-            onFedoraCatalogRequested: {
-                stackView.push(fedoraCatalogComponent)
-            }
-            onUnifiedSearchRequested: function(query) {
-                stackView.push(unifiedSearchPageComponent, {initialQuery: query})
-            }
-            onSystemUpdatesRequested: {
-                stackView.push(systemUpdatesPageComponent)
-            }
-            onFlatpakRequested: stackView.push(flatpakPageComponent)
-            onInstalledSoftwareRequested: stackView.push(installedSoftwarePageComponent)
-            onSoftwareHistoryRequested: stackView.push(softwareHistoryPageComponent)
-            onSourceSettingsRequested: stackView.push(sourceSettingsPageComponent)
+                    onRepositoryActionRequested: {
+                        sourceManager.executeRoAsdAction()
+                    }
 
-            onAppSelected: function(title, summary, description, category, version, packageName, iconUrl) {
-                stackView.push(detailPageComponent, {
-                    appName: title,
-                    summaryText: summary,
-                    descriptionText: description,
-                    categoryText: category,
-                    versionText: version,
-                    packageName: packageName,
-                    iconUrl: iconUrl
-                })
+                    onReloadRequested: {
+                        catalogModel.loadChannel("beta")
+                    }
+
+                    onDownloadsRequested: {
+                        stackView.push(downloadsPageComponent)
+                    }
+
+                    onFedoraCatalogRequested: {
+                        root.pushSection("explore", fedoraCatalogComponent)
+                    }
+                    onUnifiedSearchRequested: function(query) {
+                        root.openExplore("", query)
+                    }
+                    onSystemUpdatesRequested: {
+                        root.pushSection("updates", systemUpdatesPageComponent)
+                    }
+                    onFlatpakRequested: root.pushSection("explore", flatpakPageComponent)
+                    onInstalledSoftwareRequested: root.pushSection("installed", installedSoftwarePageComponent)
+                    onSoftwareHistoryRequested: root.pushSection("settings", softwareHistoryPageComponent)
+                    onSourceSettingsRequested: root.pushSection("settings", sourceSettingsPageComponent)
+
+                    onAppSelected: function(title, summary, description, category, version, packageName, iconUrl) {
+                        stackView.push(detailPageComponent, {
+                            appName: title,
+                            summaryText: summary,
+                            descriptionText: description,
+                            categoryText: category,
+                            versionText: version,
+                            packageName: packageName,
+                            iconUrl: iconUrl
+                        })
+                    }
+                }
             }
+        }
+    }
+
+    // Dar pencerede kenar çubuğu çekmecesi.
+    Drawer {
+        id: navDrawer
+        edge: Qt.LeftEdge
+        modal: true
+        interactive: root.compactLayout
+        width: Math.min(280, root.width - 48)
+        height: root.height
+        // Pencere genişleyince açık çekmece kapansın.
+        Connections {
+            target: root
+            function onCompactLayoutChanged() { if (!root.compactLayout) navDrawer.close() }
+        }
+        SidebarNav {
+            anchors.fill: parent
+            currentSection: root.currentSection
+            currentCategory: root.currentCategory
+            categories: root.sidebarCategories
+            installedCount: root.installedBadgeCount
+            updateCount: backgroundUpdates.updateCount
+            transactionManager: transactionManager
+            flatpak: flatpakManager
+            previewTransaction: root.qaPreviewTransaction
+            previewQueue: root.qaPreviewQueue
+            onSectionRequested: function(section) { navDrawer.close(); root.openSection(section) }
+            onCategoryRequested: function(category) { navDrawer.close(); root.openExplore(category, "") }
+            onDownloadsRequested: { navDrawer.close(); stackView.push(downloadsPageComponent) }
         }
     }
 
@@ -638,18 +845,21 @@ ApplicationWindow {
 
     Component.onCompleted: {
         if (qaInstalledPreview)
-            stackView.push(installedSoftwarePageComponent)
+            root.pushSection("installed", installedSoftwarePageComponent)
         if (qaHistoryPreview)
-            stackView.push(softwareHistoryPageComponent)
+            root.pushSection("settings", softwareHistoryPageComponent)
         if (qaUnifiedPreview)
-            stackView.push(unifiedSearchPageComponent, {initialQuery: "firefox"})
+            root.pushSection("explore", unifiedSearchPageComponent, {initialQuery: "firefox"})
         if (qaFlatpakDetailPreview)
             flatpakManager.refresh()
         if (qaUpdatesPreview)
-            stackView.push(systemUpdatesPageComponent)
+            root.pushSection("updates", systemUpdatesPageComponent)
         if (qaSourceSettingsPreview)
-            stackView.push(sourceSettingsPageComponent)
+            root.pushSection("settings", sourceSettingsPageComponent)
+        if (qaDrawerPreview)
+            navDrawer.open()
         sourceManager.refresh()
+        installedRpm.refresh()
 
         catalogModel.loadChannel("beta")
     }

@@ -58,6 +58,10 @@ qt_add_executable(ro-store
     src/packages/PackageTransactionModel.cpp
     src/packages/PackageTransactionManager.h
     src/packages/PackageTransactionManager.cpp
+    src/packages/TransferEstimate.h
+    src/packages/TransferEstimate.cpp
+    src/packages/TransferEstimator.h
+    src/packages/TransferEstimator.cpp
     src/AppLauncher.h
     src/AppLauncher.cpp
     src/SystemFontMonitor.h
@@ -94,6 +98,11 @@ target_link_libraries(
         Qt6::Core
 )
 
+# Ro-Theme token tekilleri: Ro-Theme kurulu olmayan sistemlerde de çalışsın diye
+# dist/qml/RoTokens.qml kopyası uygulamayla gelir (rehber 02). Elle düzenlenmez.
+set_source_files_properties(qml/theme/RoTokens.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(ro-store
     URI RoStore
     VERSION 1.0
@@ -117,6 +126,10 @@ qt_add_qml_module(ro-store
         qml/components/KeyboardActionButton.qml
         qml/components/FlatpakScreenshotViewer.qml
         qml/components/FlatpakOperationPanel.qml
+        qml/components/DownloadQueueCard.qml
+        qml/components/SidebarNav.qml
+        qml/components/ProgressRing.qml
+        qml/theme/RoTokens.qml
 )
 
 qt_add_resources(ro-store "branding"
@@ -261,4 +274,13 @@ if(BUILD_TESTING)
         RO_STORE_TEST_BUNDLED_REPO_PATH="${CMAKE_CURRENT_SOURCE_DIR}/packaging/repository/ro-asd.repo")
     target_link_libraries(ro-store-source-settings-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME source-settings COMMAND ro-store-source-settings-test)
+
+    qt_add_executable(ro-store-transfer-estimate-test
+        tests/packages/test_transfer_estimate.cpp
+        src/packages/TransferEstimate.cpp
+        src/packages/TransferEstimate.h
+    )
+    target_include_directories(ro-store-transfer-estimate-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-transfer-estimate-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME transfer-estimate COMMAND ro-store-transfer-estimate-test)
 endif()

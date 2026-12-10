@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import org.kde.kirigami.platform as Platform
 import "../components"
 import RoStore 1.0
@@ -1439,7 +1440,8 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.75)
+            // Ekran görüntüsü önizlemesinin perdesi: sabit siyah yerine tema zemini.
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
 
             MouseArea {
                 anchors.fill: parent
