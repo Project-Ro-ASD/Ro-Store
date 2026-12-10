@@ -89,6 +89,8 @@ signals:
 private:
     void setLoading(bool value);
     void removeStaleCaches(const QString &directory, const QString &keep) const;
+    void commitPendingPointer();
+    bool retryPreviousSnapshot();
     void setError(const QString &message);
     bool parseCatalog(const QByteArray &jsonData, const QUrl &catalogUrl);
     void rebuildCategories();
@@ -99,6 +101,12 @@ private:
     QVector<AppInfo> m_apps;
 
     QNetworkAccessManager m_network;
+
+    // A new channel pointer is remembered only after its catalog loaded; until then the
+    // previous snapshot's catalog stays the fallback.
+    QByteArray m_pendingPointer;
+    QString m_pendingPointerPath;
+    QUrl m_previousCatalogUrl;
 
     bool m_loading = false;
     QString m_error;

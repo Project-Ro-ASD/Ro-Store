@@ -231,6 +231,7 @@ void CatalogModel::load(const QUrl &url)
                 ? QStringLiteral("Katalog boyutu güvenlik sınırını aştı.")
                 : (cached ? QStringLiteral("Katalog yenilenemedi; son kayıtlı liste gösteriliyor.")
                           : QStringLiteral("Katalog indirilemedi: ") + reply->errorString()));
+            retryPreviousSnapshot();
             return;
         }
 
@@ -245,6 +246,7 @@ void CatalogModel::load(const QUrl &url)
             else if (data.size() > maxBytes)
                 setError(QStringLiteral("Katalog boyutu güvenlik sınırını aştı."));
             setLoading(false);
+            retryPreviousSnapshot();
             return;
         }
         if (QDir().mkpath(cacheDirectory)) {
@@ -253,6 +255,7 @@ void CatalogModel::load(const QUrl &url)
                 && file.commit())
                 removeStaleCaches(cacheDirectory, cachePath);
         }
+        commitPendingPointer();
 
         setLoading(false);
     });
@@ -325,19 +328,26 @@ void CatalogModel::loadChannel(const QString &channel)
             && reply->url() == pointerUrl)
             pointer = reply->readAll();
 
-        QUrl catalogUrl = catalogUrlFromPointer(pointer);
-        if (catalogUrl.isValid()) {
-            if (QDir().mkpath(cacheDirectory)) {
-                QSaveFile file(pointerPath);
-                if (file.open(QIODevice::WriteOnly) && file.write(pointer) == pointer.size())
-                    file.commit();
-            }
-        } else {
-            // Offline or a bad pointer: use the last snapshot this channel served;
-            // load() then shows its cached catalog if the network is still down.
+        QUrl previousUrl;
+        {
             QFile file(pointerPath);
             if (file.open(QIODevice::ReadOnly))
-                catalogUrl = catalogUrlFromPointer(file.read(kMaxPointerBytes + 1));
+                previousUrl = catalogUrlFromPointer(file.read(kMaxPointerBytes + 1));
+        }
+        m_pendingPointer.clear();
+        m_pendingPointerPath.clear();
+        m_previousCatalogUrl = QUrl();
+
+        QUrl catalogUrl = catalogUrlFromPointer(pointer);
+        if (catalogUrl.isValid() && catalogUrl != previousUrl) {
+            // Saved by commitPendingPointer() once this snapshot's catalog has loaded.
+            m_pendingPointer = pointer;
+            m_pendingPointerPath = pointerPath;
+            m_previousCatalogUrl = previousUrl;
+        } else if (!catalogUrl.isValid()) {
+            // Offline or a bad pointer: use the last snapshot whose catalog loaded;
+            // load() then shows its cached catalog if the network is still down.
+            catalogUrl = previousUrl;
         }
         setLoading(false);
         if (!catalogUrl.isValid()) {
@@ -357,6 +367,32 @@ void CatalogModel::removeStaleCaches(const QString &directory, const QString &ke
         if (cache.absoluteFilePath() != QFileInfo(keep).absoluteFilePath())
             QFile::remove(cache.absoluteFilePath());
     }
+}
+
+void CatalogModel::commitPendingPointer()
+{
+    if (!m_pendingPointerPath.isEmpty() && QDir().mkpath(QFileInfo(m_pendingPointerPath).absolutePath())) {
+        QSaveFile file(m_pendingPointerPath);
+        if (file.open(QIODevice::WriteOnly) && file.write(m_pendingPointer) == m_pendingPointer.size())
+            file.commit();
+    }
+    m_pendingPointer.clear();
+    m_pendingPointerPath.clear();
+    m_previousCatalogUrl = QUrl();
+}
+
+bool CatalogModel::retryPreviousSnapshot()
+{
+    // The channel moved to a snapshot whose catalog could not be loaded (for example a
+    // snapshot published before catalogs existed): keep showing the previous snapshot.
+    const QUrl previous = m_previousCatalogUrl;
+    m_pendingPointer.clear();
+    m_pendingPointerPath.clear();
+    m_previousCatalogUrl = QUrl();
+    if (!previous.isValid())
+        return false;
+    load(previous);
+    return true;
 }
 
 void CatalogModel::setLoading(bool value)

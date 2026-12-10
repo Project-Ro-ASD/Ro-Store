@@ -14,7 +14,7 @@
 
 Mağaza kataloğu artık eski repo.ro-asd.org yerine packages.ro-asd.org'dan,
 Ro-ASD Beta kanalının sunduğu snapshot'tan okunur. Mağazada gösterilen sürüm,
-DNF'in kuracağı sürümle her zaman aynıdır.
+Beta kanalından DNF'in kuracağı sürümle aynıdır.
 
 Sürüm notları: [v1.2.3](docs/releases/v1.2.3.md).
 
