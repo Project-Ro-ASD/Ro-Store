@@ -10,8 +10,26 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <algorithm>
+
+namespace {
+
+constexpr qint64 kMaxPointerBytes = 4096;
+
+QString rpmArchitecture()
+{
+    const QString cpu = QSysInfo::currentCpuArchitecture();
+    if (cpu == QStringLiteral("x86_64"))
+        return cpu;
+    if (cpu == QStringLiteral("arm64"))
+        return QStringLiteral("aarch64");
+    return {};
+}
+
+} // namespace
 
 CatalogModel::CatalogModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -231,12 +249,114 @@ void CatalogModel::load(const QUrl &url)
         }
         if (QDir().mkpath(cacheDirectory)) {
             QSaveFile file(cachePath);
-            if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size())
-                file.commit();
+            if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size()
+                && file.commit())
+                removeStaleCaches(cacheDirectory, cachePath);
         }
 
         setLoading(false);
     });
+}
+
+QUrl CatalogModel::channelPointerUrl(const QString &channel, const QString &architecture)
+{
+    static const QStringList channels = {
+        QStringLiteral("dev"), QStringLiteral("beta"), QStringLiteral("stable")
+    };
+    if (!channels.contains(channel)
+        || (architecture != QStringLiteral("x86_64") && architecture != QStringLiteral("aarch64")))
+        return {};
+    return QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/")
+                + channel + QLatin1Char('/') + architecture + QStringLiteral(".txt"));
+}
+
+QUrl CatalogModel::catalogUrlFromPointer(const QByteArray &pointer)
+{
+    // A channel pointer names exactly one immutable snapshot on the official origin.
+    static const QRegularExpression snapshot(QStringLiteral(
+        "^https://packages\\.ro-asd\\.org/snapshots/fedora/44/[0-9a-f]{64}/$"));
+    if (pointer.size() > kMaxPointerBytes)
+        return {};
+    for (const QByteArray &raw : pointer.split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        if (!snapshot.match(line).hasMatch())
+            return {};
+        return QUrl(line + QStringLiteral("store/catalog.json"));
+    }
+    return {};
+}
+
+void CatalogModel::loadChannel(const QString &channel)
+{
+    if (m_loading)
+        return;
+    const QUrl pointerUrl = channelPointerUrl(channel, rpmArchitecture());
+    if (!pointerUrl.isValid()) {
+        setError(QStringLiteral("Bu sistem için Ro-ASD kataloğu bulunmuyor."));
+        return;
+    }
+    setLoading(true);
+    setError("");
+
+    QNetworkRequest request(pointerUrl);
+    request.setTransferTimeout(15000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                         QNetworkRequest::AlwaysNetwork);
+    QNetworkReply *reply = m_network.get(request);
+    reply->setReadBufferSize(kMaxPointerBytes + 1);
+    connect(reply, &QIODevice::readyRead, this, [reply]() {
+        if (reply->bytesAvailable() > kMaxPointerBytes)
+            reply->abort();
+    });
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply, pointerUrl, channel]() {
+        reply->deleteLater();
+        // The last pointer this channel served, kept next to the catalog cache.
+        const QString cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const QString pointerPath = cacheDirectory + QStringLiteral("/channel-") + channel
+            + QStringLiteral(".txt");
+        QByteArray pointer;
+        if (reply->error() == QNetworkReply::NoError
+            && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200
+            && reply->url() == pointerUrl)
+            pointer = reply->readAll();
+
+        QUrl catalogUrl = catalogUrlFromPointer(pointer);
+        if (catalogUrl.isValid()) {
+            if (QDir().mkpath(cacheDirectory)) {
+                QSaveFile file(pointerPath);
+                if (file.open(QIODevice::WriteOnly) && file.write(pointer) == pointer.size())
+                    file.commit();
+            }
+        } else {
+            // Offline or a bad pointer: use the last snapshot this channel served;
+            // load() then shows its cached catalog if the network is still down.
+            QFile file(pointerPath);
+            if (file.open(QIODevice::ReadOnly))
+                catalogUrl = catalogUrlFromPointer(file.read(kMaxPointerBytes + 1));
+        }
+        setLoading(false);
+        if (!catalogUrl.isValid()) {
+            setError(QStringLiteral("Ro-ASD kanal bilgisi okunamadı."));
+            return;
+        }
+        load(catalogUrl);
+    });
+}
+
+void CatalogModel::removeStaleCaches(const QString &directory, const QString &keep) const
+{
+    // Each snapshot has its own catalog URL; keep only the catalog in use.
+    const QFileInfoList caches = QDir(directory).entryInfoList(
+        { QStringLiteral("catalog-*.json") }, QDir::Files | QDir::NoSymLinks);
+    for (const QFileInfo &cache : caches) {
+        if (cache.absoluteFilePath() != QFileInfo(keep).absoluteFilePath())
+            QFile::remove(cache.absoluteFilePath());
+    }
 }
 
 void CatalogModel::setLoading(bool value)

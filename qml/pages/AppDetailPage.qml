@@ -830,7 +830,7 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: "Kaynak: " + (page.packageRepository === "ro-asd" ? "Ro-Repo" : page.packageRepository)
+                        text: "Kaynak: " + (page.packageRepository === "ro-asd" ? "Ro-ASD" : page.packageRepository)
                         color: page.secondaryText
                         font.family: metrics.systemFont.family
                         font.pixelSize: metrics.fontBody

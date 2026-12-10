@@ -71,6 +71,12 @@ public:
     QStringList categories() const;
 
     Q_INVOKABLE void load(const QUrl &url);
+    // Resolves the channel pointer on packages.ro-asd.org and loads the catalog of the
+    // snapshot DNF sees for this channel and architecture.
+    Q_INVOKABLE void loadChannel(const QString &channel);
+
+    static QUrl catalogUrlFromPointer(const QByteArray &pointer);
+    static QUrl channelPointerUrl(const QString &channel, const QString &architecture);
     Q_INVOKABLE QVariantList searchSnapshot(const QString &query) const;
 
 signals:
@@ -82,6 +88,7 @@ signals:
 
 private:
     void setLoading(bool value);
+    void removeStaleCaches(const QString &directory, const QString &keep) const;
     void setError(const QString &message);
     bool parseCatalog(const QByteArray &jsonData, const QUrl &catalogUrl);
     void rebuildCategories();

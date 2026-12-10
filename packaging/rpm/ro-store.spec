@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.2.2
+Version:        1.2.3
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -47,7 +47,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.2.2.md
+%doc docs/releases/v1.2.3.md
 %{_bindir}/ro-store
 %{_libexecdir}/ro-store/ro-store-repo-helper
 %{_datadir}/applications/org.projectro.RoStore.desktop
@@ -56,6 +56,9 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/polkit-1/actions/org.projectro.RoStore.repository.policy
 
 %changelog
+* Thu Dec 10 2026 Project Ro-ASD - 1.2.3-1
+- Load the store catalog from the R2 snapshot the Ro-ASD Beta channel serves.
+- Drop the legacy repo.ro-asd.org and source entries from the bundled ro-asd.repo.
 * Wed Dec 09 2026 Project Ro-ASD - 1.2.2-1
 - Validate the Ro-ASD Beta source against the packages.ro-asd.org R2 channels.
 - Sync the bundled ro-asd.repo with the ro-asd-repos package.

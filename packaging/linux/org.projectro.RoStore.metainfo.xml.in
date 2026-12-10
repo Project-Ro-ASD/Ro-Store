@@ -24,6 +24,11 @@
   </developer>
 
   <releases>
+    <release version="1.2.3" date="2026-12-10">
+      <description>
+        <p>Load the store catalog from packages.ro-asd.org, matching the exact package versions the Ro-ASD channel serves.</p>
+      </description>
+    </release>
     <release version="1.2.2" date="2026-12-09">
       <description>
         <p>Recognize the official Ro-ASD Beta source on packages.ro-asd.org so current Ro-ASD systems no longer report an invalid repository configuration.</p>
