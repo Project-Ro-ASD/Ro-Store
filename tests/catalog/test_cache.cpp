@@ -123,6 +123,46 @@ private slots:
         QVERIFY(cacheLoadUs < 2000000);
         QVERIFY(search100Us < 2000000);
     }
+
+    void channelPointerResolvesToSnapshotCatalog()
+    {
+        const QString id(64, QLatin1Char('a'));
+        const QByteArray pointer = "https://packages.ro-asd.org/snapshots/fedora/44/" + id.toLatin1() + "/\n";
+        QCOMPARE(CatalogModel::catalogUrlFromPointer(pointer),
+                 QUrl(QStringLiteral("https://packages.ro-asd.org/snapshots/fedora/44/") + id
+                      + QStringLiteral("/store/catalog.json")));
+        QCOMPARE(CatalogModel::catalogUrlFromPointer("# mirrorlist\n\n" + pointer),
+                 CatalogModel::catalogUrlFromPointer(pointer));
+    }
+
+    void untrustedPointersAreRejected()
+    {
+        const QByteArray id(64, 'b');
+        const QList<QByteArray> pointers = {
+            QByteArray(),
+            "https://repo.ro-asd.org/snapshots/fedora/44/" + id + "/",
+            "http://packages.ro-asd.org/snapshots/fedora/44/" + id + "/",
+            "https://packages.ro-asd.org.evil.example/snapshots/fedora/44/" + id + "/",
+            "https://packages.ro-asd.org/snapshots/fedora/44/" + id,
+            "https://packages.ro-asd.org/snapshots/fedora/44/" + id.left(63) + "/",
+            "https://packages.ro-asd.org/snapshots/fedora/44/../" + id + "/",
+            "https://packages.ro-asd.org/snapshots/fedora/43/" + id + "/",
+            "https://packages.ro-asd.org/snapshots/fedora/44/" + id.toUpper() + "/",
+            QByteArray(5000, 'a'),
+        };
+        for (const QByteArray &pointer : pointers)
+            QVERIFY2(!CatalogModel::catalogUrlFromPointer(pointer).isValid(), pointer.constData());
+    }
+
+    void channelPointerUrlIsLimitedToOfficialChannels()
+    {
+        QCOMPARE(CatalogModel::channelPointerUrl(QStringLiteral("beta"), QStringLiteral("aarch64")),
+                 QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/beta/aarch64.txt")));
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("../beta"), QStringLiteral("x86_64")).isValid());
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("stable"), QStringLiteral("i686")).isValid());
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("kernel-experimental"),
+                                                 QStringLiteral("x86_64")).isValid());
+    }
 };
 
 QTEST_GUILESS_MAIN(CatalogCacheTest)

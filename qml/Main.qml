@@ -273,7 +273,7 @@ ApplicationWindow {
         interval: 6 * 60 * 60 * 1000
         running: true
         repeat: true
-        onTriggered: catalogModel.load("https://repo.ro-asd.org/rpm/fedora/44/beta/store/catalog.json")
+        onTriggered: catalogModel.loadChannel("beta")
     }
 
     SourceManager {
@@ -445,7 +445,7 @@ ApplicationWindow {
             }
 
             onReloadRequested: {
-                catalogModel.load("https://repo.ro-asd.org/rpm/fedora/44/beta/store/catalog.json")
+                catalogModel.loadChannel("beta")
             }
 
             onDownloadsRequested: {
@@ -651,8 +651,6 @@ ApplicationWindow {
             stackView.push(sourceSettingsPageComponent)
         sourceManager.refresh()
 
-        catalogModel.load(
-            "https://repo.ro-asd.org/rpm/fedora/44/beta/store/catalog.json"
-        )
+        catalogModel.loadChannel("beta")
     }
 }

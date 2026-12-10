@@ -10,6 +10,14 @@
 
 ## Türkçe
 
+## v1.2.3 — Katalog R2'ye taşındı
+
+Mağaza kataloğu artık eski repo.ro-asd.org yerine packages.ro-asd.org'dan,
+Ro-ASD Beta kanalının sunduğu snapshot'tan okunur. Mağazada gösterilen sürüm,
+Beta kanalından DNF'in kuracağı sürümle aynıdır.
+
+Sürüm notları: [v1.2.3](docs/releases/v1.2.3.md).
+
 ## v1.2.2 — Depo doğrulama düzeltmesi
 
 Ro-ASD Beta kaynağı artık packages.ro-asd.org üzerindeki resmi R2 kanalına göre
@@ -270,6 +278,12 @@ sudo dnf5 remove ro-store
 ---
 
 ## English
+
+### v1.2.3 — Catalog moved to R2
+
+The store catalog now comes from packages.ro-asd.org, from the snapshot the
+Ro-ASD Beta channel serves, instead of the retired repo.ro-asd.org. See the
+[v1.2.3 release notes](docs/releases/v1.2.3.md).
 
 ### v1.2.2 — Repository validation fix
 

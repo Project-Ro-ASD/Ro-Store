@@ -384,7 +384,7 @@ Item {
                         font.bold: true
                     }
                     Label {
-                        text: page.sourceManager && page.sourceManager.roAsdReady ? "Ro-Repo" : ""
+                        text: page.sourceManager && page.sourceManager.roAsdReady ? "Ro-ASD" : ""
                         color: page.accentText
                         font.bold: true
                     }
