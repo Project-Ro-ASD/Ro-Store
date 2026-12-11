@@ -53,13 +53,3 @@ void TrayController::setBusy(bool busy)
                                 : QStringLiteral("Ro-Store"));
     emit busyChanged();
 }
-
-void TrayController::notifyBackground()
-{
-    if (m_tray && m_tray->supportsMessages()) {
-        m_tray->showMessage(QStringLiteral("Ro-Store"),
-            m_busy ? QStringLiteral("Paket işlemi arka planda devam ediyor.")
-                   : QStringLiteral("Ro-Store sistem tepsisinde çalışıyor."),
-            QSystemTrayIcon::Information, 3000);
-    }
-}

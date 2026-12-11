@@ -16,8 +16,12 @@
 #include <QTimer>
 #include <QUrl>
 #include <QQmlNetworkAccessManagerFactory>
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QProcess>
 
 #include "TrayController.h"
+#include "Notifier.h"
 #include "QaMode.h"
 #include "CatalogModel.h"
 #include "FedoraPackageModel.h"
@@ -152,9 +156,77 @@ static int checkImageWithQt(const QString &rawUrl)
     return image.isNull() ? 1 : 0;
 }
 
+namespace {
+const QString kDesktopId = QStringLiteral("org.projectro.RoStore");
+const QString kBusName = QStringLiteral("org.projectro.RoStore");
+const QString kBusPath = QStringLiteral("/org/projectro/RoStore");
+
+// ro-store --check-updates: systemd kullanıcı zamanlayıcısının çalıştırdığı pencere açmayan denetim
+// (packaging/systemd). Ro-Store zaten açıksa hiçbir şey yapmaz; açık olan kendi denetimini yapar.
+// Bildirim gönderildiyse kullanıcı ona dokunana ya da kapatana kadar (en çok 1 saat) bekler,
+// "Güncellemeleri göster" seçilirse Ro-Store'u güncellemeler bölümünde başlatır.
+int runUpdateCheck(int argc, char *argv[])
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setDesktopFileName(kDesktopId);
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected() && bus.interface()
+        && bus.interface()->isServiceRegistered(kBusName).value())
+        return 0;
+
+    Notifier notifier;
+    SystemUpdateModel model;
+    bool handled = false;
+
+    auto quitSoon = [&app] { QTimer::singleShot(1000, &app, &QCoreApplication::quit); };
+    QObject::connect(&model, &SystemUpdateModel::updatesChanged, &app, [&] {
+        if (handled || !model.checked())
+            return;
+        handled = true;
+        qInfo() << "UPDATE CHECK:" << model.updateCount() << "update(s)";
+        if (!notifier.updatesAvailable(model.updateCount()))
+            quitSoon();
+    });
+    QObject::connect(&model, &SystemUpdateModel::errorChanged, &app, [&] {
+        if (handled || model.error().isEmpty())
+            return;
+        handled = true;
+        qWarning() << "UPDATE CHECK FAILED:" << model.error();
+        quitSoon();
+    });
+    QObject::connect(&notifier, &Notifier::updatesNotificationClosed, &app, quitSoon);
+    QObject::connect(&notifier, &Notifier::activateRequested, &app,
+                     [&](const QString &section) {
+        // Etkinleştirme jetonu Notifier tarafından ortama yazıldı; yeni süreç onu devralır.
+        QProcess::startDetached(QStringLiteral("ro-store"),
+                                {QStringLiteral("--section"), section});
+        quitSoon();
+    });
+    QTimer::singleShot(60 * 60 * 1000, &app, &QCoreApplication::quit);
+
+    model.refresh();
+    return app.exec();
+}
+
+QString argumentValue(const QStringList &args, const QString &name)
+{
+    const int index = args.indexOf(name);
+    return index >= 0 && index + 1 < args.size() ? args.at(index + 1) : QString();
+}
+} // namespace
+
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--check-updates") == 0)
+            return runUpdateCheck(argc, argv);
+    }
+
     QApplication app(argc, argv);
+    // Bildirimlerin ve pencerenin doğru uygulamaya (desktop-entry / Wayland app_id) bağlanması için.
+    QGuiApplication::setDesktopFileName(kDesktopId);
     const QStringList args = app.arguments();
     const int qaIndex = args.indexOf(QStringLiteral("--qa-image-check"));
     if (qaIndex >= 0) {
@@ -178,6 +250,27 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(
         "RoStore", 1, 0, "TrayController", &trayController
     );
+
+    Notifier notifier;
+    qmlRegisterSingletonInstance(
+        "RoStore", 1, 0, "Notifier", &notifier
+    );
+
+    // Tek örnek: Ro-Store zaten açıksa (ör. tepside) ikinci bir paket yöneticisi başlatma;
+    // açık olanı öne getir. QA çalıştırmaları bu denetimin dışındadır.
+    const QString startSection = argumentValue(args, QStringLiteral("--section"));
+    if (!QaMode::enabled()) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            if (!bus.registerService(kBusName)) {
+                QDBusInterface running(kBusName, kBusPath, kBusName, bus);
+                running.call(QStringLiteral("Activate"), startSection,
+                             qEnvironmentVariable("XDG_ACTIVATION_TOKEN"));
+                return 0;
+            }
+            bus.registerObject(kBusPath, &notifier, QDBusConnection::ExportScriptableSlots);
+        }
+    }
 
     SystemFontMonitor systemFontMonitor;
     qmlRegisterSingletonInstance(
@@ -321,6 +414,11 @@ int main(int argc, char *argv[])
     );
 
     engine.loadFromModule("RoStore", "Main");
+    // Bildirimden ya da ikinci çağrıdan gelen "--section updates" gibi istekler.
+    if (!startSection.isEmpty())
+        QTimer::singleShot(0, &notifier, [&notifier, startSection] {
+            emit notifier.activateRequested(startSection);
+        });
     // Engellenen her değişiklik girişimi arayüzde görünür ileti olarak gösterilir.
     QaMode::setBlockedHandler([&engine](const QString &message) {
         if (engine.rootObjects().isEmpty())

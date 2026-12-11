@@ -24,6 +24,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Quick Network DBus Widgets)
 find_package(AppStreamQt QUIET)
+find_package(KF6Notifications REQUIRED)
 
 qt_standard_project_setup()
 
@@ -34,6 +35,8 @@ qt_add_executable(ro-store
     src/main.cpp
     src/TrayController.h
     src/TrayController.cpp
+    src/Notifier.h
+    src/Notifier.cpp
     src/CatalogModel.h
     src/CatalogModel.cpp
     src/FedoraPackageModel.h
@@ -168,6 +171,7 @@ target_link_libraries(ro-store
         Qt6::Network
         Qt6::DBus
         Qt6::Widgets
+        KF6::Notifications
 )
 
 # Ağ isteklerinde dürüst istemci kimliği (User-Agent) için.
@@ -224,6 +228,23 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 
+# Günlük güncelleme denetimi (systemd kullanıcı zamanlayıcısı); preset ile varsayılan açık.
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.service
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.timer
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user
+)
+
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/80-ro-store.preset
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user-preset
+)
+
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.notifyrc
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6
+)
+
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/ro-store.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
@@ -258,7 +279,7 @@ set(CPACK_RPM_PACKAGE_AUTOPROV ON)
 # Ro-Store package transactions use the DNF5 daemon over D-Bus.
 # The cancellable download worker invokes /usr/bin/dnf5 download.
 # Fedora provides that subcommand directly in dnf5, not dnf5-plugins.
-set(CPACK_RPM_PACKAGE_REQUIRES "dnf5, dnf5-command(download), dnf5daemon-server, dnf5daemon-server-polkit, polkit, kf6-kirigami")
+set(CPACK_RPM_PACKAGE_REQUIRES "dnf5, dnf5-command(download), dnf5daemon-server, dnf5daemon-server-polkit, polkit, kf6-kirigami, kf6-knotifications")
 
 set(CPACK_RPM_FILE_NAME "RPM-DEFAULT")
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Ro-Store güncelleme denetimi
+Documentation=https://github.com/Project-Ro-ASD/Ro-Store
+After=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/ro-store --check-updates
+# Yalnız okuma sorgusu (dnf5 repoquery); paket değiştirmez.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStopSec=10

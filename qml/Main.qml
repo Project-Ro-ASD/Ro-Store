@@ -470,10 +470,21 @@ ApplicationWindow {
             exitConfirmation.open()
         } else if (TrayController.available) {
             root.hide()
-            TrayController.notifyBackground()
+            Notifier.backgrounded(transactionManager.busy || flatpakManager.busy)
         } else {
             root.exitingFromTray = true
             Qt.quit()
+        }
+    }
+
+    Connections {
+        target: Notifier
+        function onActivateRequested(section) {
+            root.show()
+            root.raise()
+            root.requestActivate()
+            if (section.length > 0)
+                root.openSection(section)
         }
     }
 
@@ -532,7 +543,7 @@ ApplicationWindow {
                     onClicked: {
                         exitConfirmation.close()
                         root.hide()
-                        TrayController.notifyBackground()
+                        Notifier.backgrounded(transactionManager.busy || flatpakManager.busy)
                     }
                 }
                 ThemedActionButton {
@@ -667,6 +678,10 @@ ApplicationWindow {
 
     SystemUpdateModel {
         id: backgroundUpdates
+        onUpdatesChanged: {
+            if (checked)
+                Notifier.updatesAvailable(updateCount)
+        }
     }
 
     // Keşfet aramasındaki "Tüm paketlerde ara (N RPM)" sayısı için ayrı, hafif sorgu modeli.
@@ -751,6 +766,12 @@ ApplicationWindow {
     PackageTransactionManager {
         id: transactionManager
         onBusyChanged: TrayController.setBusy(busy)
+        onTransactionFinished: function(packageName, operation) {
+            Notifier.transactionFinished(packageName, operation)
+        }
+        onTransactionFailed: function(packageName, operation, errorMessage) {
+            Notifier.transactionFailed(packageName, operation, errorMessage)
+        }
 
         onTransactionActivated: function(transaction) {
             console.log(

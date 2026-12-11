@@ -1667,6 +1667,8 @@ void PackageTransactionManager::finishActive()
     );
 
     emit packageStateChanged(packageName);
+    emit transactionFinished(packageName,
+        static_cast<int>(m_activeTransaction->operation()));
 
     resetAndReleaseActive();
 }
@@ -1684,6 +1686,8 @@ void PackageTransactionManager::failActive(
     clearPendingExecution();
     m_activeTransaction->appendTechnicalLog(QStringLiteral("İşlem başarısız: ") + errorMessage);
     m_activeTransaction->fail(errorMessage);
+    emit transactionFailed(m_activeTransaction->packageName(),
+        static_cast<int>(m_activeTransaction->operation()), errorMessage);
 
     resetAndReleaseActive();
 }
