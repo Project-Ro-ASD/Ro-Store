@@ -1,0 +1,7 @@
+// Yalnız Ro-Store uçtan uca test konteynerinde kullanılır.
+// Ana makineye KURULMAZ.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "tester") {
+        return polkit.Result.YES;
+    }
+});
