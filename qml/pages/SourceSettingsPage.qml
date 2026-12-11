@@ -18,6 +18,7 @@ Item {
     property string pendingName: ""
 
     signal backRequested()
+    signal historyRequested()
 
     SystemPalette { id: palette }
     ThemeMetrics { id: metrics }
@@ -123,6 +124,12 @@ Item {
                     font.bold: true
                     color: palette.windowText
                     elide: Text.ElideRight
+                }
+                ThemedIconButton {
+                    text: "İşlem geçmişi"
+                    themedIconName: "view-history"
+                    Layout.preferredHeight: Math.max(40, implicitHeight)
+                    onClicked: page.historyRequested()
                 }
                 ThemedIconButton {
                     text: "Yenile"

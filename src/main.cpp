@@ -19,6 +19,8 @@
 #include "TrayController.h"
 #include "CatalogModel.h"
 #include "FedoraPackageModel.h"
+#include "UnifiedCatalogModel.h"
+#include "UnifiedCatalogFeeder.h"
 #include "InstalledRpmModel.h"
 #include "SoftwareHistoryModel.h"
 #include "SystemUpdateModel.h"
@@ -141,6 +143,8 @@ int main(int argc, char *argv[])
 
     qmlRegisterType<CatalogModel>("RoStore", 1, 0, "CatalogModel");
     qmlRegisterType<FedoraPackageModel>("RoStore", 1, 0, "FedoraPackageModel");
+    qmlRegisterType<UnifiedCatalogModel>("RoStore", 1, 0, "UnifiedCatalogModel");
+    qmlRegisterType<UnifiedCatalogFeeder>("RoStore", 1, 0, "UnifiedCatalogFeeder");
     qmlRegisterType<InstalledRpmModel>("RoStore", 1, 0, "InstalledRpmModel");
     qmlRegisterType<SoftwareHistoryModel>("RoStore", 1, 0, "SoftwareHistoryModel");
     qmlRegisterType<SystemUpdateModel>("RoStore", 1, 0, "SystemUpdateModel");
@@ -197,8 +201,21 @@ int main(int argc, char *argv[])
         {QStringLiteral("qaSourceSettingsPreview"),
          app.arguments().contains(QStringLiteral("--qa-open-source-settings"))},
         {QStringLiteral("qaDrawerPreview"),
-         app.arguments().contains(QStringLiteral("--qa-open-drawer"))}
+         app.arguments().contains(QStringLiteral("--qa-open-drawer"))},
+        // QA: gerçek kaynaklar yerine sahte katalog (yalnız bu bayrakla; gerçek akışı etkilemez).
+        {QStringLiteral("qaFakeCatalog"),
+         app.arguments().contains(QStringLiteral("--qa-fake-catalog"))},
+        {QStringLiteral("qaEmptyCatalog"),
+         app.arguments().contains(QStringLiteral("--qa-empty-catalog"))},
+        {QStringLiteral("qaOpenExplore"),
+         app.arguments().contains(QStringLiteral("--qa-open-explore"))}
     };
+    const int qaCategoryIndex = args.indexOf(QStringLiteral("--qa-explore-category"));
+    const int qaSearchIndex = args.indexOf(QStringLiteral("--qa-search"));
+    if (qaSearchIndex >= 0 && qaSearchIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaSearch"), args.at(qaSearchIndex + 1));
+    if (qaCategoryIndex >= 0 && qaCategoryIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaExploreCategory"), args.at(qaCategoryIndex + 1));
     const int sizeIndex = args.indexOf(QStringLiteral("--qa-window-size"));
     if (sizeIndex >= 0 && sizeIndex + 1 < args.size()) {
         static const QRegularExpression sizePattern(QStringLiteral("^(\\d{3,4})x(\\d{3,4})$"));

@@ -1,58 +1,78 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import RoStore 1.0
 import "../components"
 
+// Ana sayfa = "Bu cihaz": kurulu uygulamalar, bekleyen güncellemeler, Ro-ASD vitrini
+// ve kurulu uygulamaların kategorilerine göre öneriler. Arama üst çubuktadır.
 Item {
     id: page
 
-    ThemeMetrics { id: metrics }
-    SystemPalette { id: themePalette }
-
-    property var catalog
-    property var packageTransactionManager: null
+    property var catalog                 // UnifiedCatalogModel
+    property var roCatalog               // CatalogModel (yükleme/hata durumu için)
     property var sourceManager: null
-    property int packageStatusRefreshSerial: 0
-    readonly property bool narrow: width < Math.max(760, Math.ceil(700 * metrics.fontScale))
-    readonly property int sideMargin: Math.min(narrow ? 18 : 34,
-                                                Math.max(8, Math.floor(width / 18)))
-    readonly property int contentWidth: Math.max(0, width - sideMargin * 2)
-    readonly property color secondaryText: Qt.rgba(themePalette.text.r,
-                                                    themePalette.text.g,
-                                                    themePalette.text.b, 0.74)
-    readonly property color accentText: metrics.readableText(
-        themePalette.highlight, themePalette.highlightedText, themePalette.text)
+    property int updateCount: 0
+    // Kurulu uygulamalar: [{name, appId, iconUrl, source: "rpm"|"flatpak", ...}]
+    property var installedApps: []
+    // Ro-ASD sürüm duyurusu; veri kaynağı yokken boş kalır ve kart görünmez.
+    property var releaseInfo: null
+    property bool fedoraLoading: false
 
+    signal updatesRequested()
+    signal installedRequested()
+    signal exploreRequested(string category)
+    signal appRequested(var app)            // katalog kaydı (vitrin, öneriler)
+    signal installedAppRequested(var app)   // başlatıcı ızgarasından
+    signal launchRequested(var app)
     signal reloadRequested()
-    signal downloadsRequested()
-    signal fedoraCatalogRequested()
-    signal unifiedSearchRequested(string query)
-    signal systemUpdatesRequested()
-    signal flatpakRequested()
-    signal installedSoftwareRequested()
-    signal softwareHistoryRequested()
-    signal sourceSettingsRequested()
     signal repositoryActionRequested()
-    signal appSelected(string title, string summary, string description,
-                       string category, string version, string packageName,
-                       string iconUrl)
+    signal releaseDetailsRequested()
 
-    function refreshFontLayout() {
-        if (appsGrid)
-            appsGrid.forceLayout()
-        if (flick)
-            flick.returnToBounds()
+    readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+    readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
+    readonly property bool catalogReady: catalog ? catalog.totalCount > 0 : false
+
+    // Kaynak dağılımı: kurulu uygulamaları RPM ve Flatpak olarak say.
+    readonly property var sourceChips: {
+        let rpm = 0
+        let flatpak = 0
+        const apps = installedApps || []
+        for (let i = 0; i < apps.length; ++i) {
+            if (apps[i].source === "flatpak")
+                ++flatpak
+            else
+                ++rpm
+        }
+        const chips = []
+        if (rpm > 0) chips.push({ label: "RPM · " + rpm })
+        if (flatpak > 0) chips.push({ label: "Flatpak · " + flatpak })
+        return chips
+    }
+    readonly property var topCategories: catalog && catalog.totalCount >= 0
+                                         ? catalog.topInstalledCategories(3) : []
+    readonly property int installedCategoryCount: catalog && catalog.totalCount >= 0
+                                                  ? catalog.topInstalledCategories(100).length : 0
+    readonly property var featured: catalog && catalog.totalCount >= 0 ? catalog.roAsdFeatured(5) : []
+
+    // Vitrin slaytları: Ro-ASD kataloğundakiler + "Keşfet'e göz at".
+    readonly property var slides: {
+        if (!catalogReady)
+            return []
+        const list = []
+        for (let i = 0; i < featured.length; ++i)
+            list.push({ kind: "app", app: featured[i] })
+        list.push({ kind: "explore" })
+        return list
     }
 
-    ThemeMetrics {
-        onFontScaleChanged: Qt.callLater(page.refreshFontLayout)
-    }
-
-    StackView.onActivated: {
-        Qt.callLater(page.refreshFontLayout)
-        page.packageStatusRefreshSerial += 1
-        if (page.sourceManager)
-            page.sourceManager.refresh()
+    function formatCount(n) {
+        return n.toLocaleString(Qt.locale("tr_TR"), "f", 0)
     }
 
     Flickable {
@@ -60,218 +80,118 @@ Item {
         anchors.fill: parent
         clip: true
         contentWidth: width
-        contentHeight: contentColumn.implicitHeight + metrics.spaceLarge
+        contentHeight: column.implicitHeight + RoTokens.spaceXl * 2
         boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: Flickable.VerticalFlick
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
-        Column {
-            id: contentColumn
-            width: flick.width
-            spacing: metrics.spaceLarge
+        ColumnLayout {
+            id: column
+            x: page.sideMargin
+            y: RoTokens.spaceLg
+            width: flick.width - page.sideMargin * 2
+            spacing: RoTokens.spaceXl
 
-            Item { width: 1; height: metrics.spaceCompact }
-
+            // Bu cihaz başlığı + güncelleme düğmesi.
             RowLayout {
-                x: page.sideMargin
-                width: page.contentWidth
-                height: implicitHeight
-                spacing: metrics.spaceNormal
-
-                Rectangle {
-                    Layout.preferredWidth: 54
-                    Layout.preferredHeight: 54
-                    radius: metrics.radiusPanel
-                    color: metrics.iconTileColor(themePalette.base, themePalette.text)
-                    border.color: metrics.iconTileBorderColor(themePalette.mid, themePalette.text)
-                    border.width: 1
-                    Image {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        source: "qrc:/branding/ro-store.svg"
-                        sourceSize.width: 80
-                        sourceSize.height: 80
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                    }
-                }
+                Layout.fillWidth: true
+                spacing: RoTokens.spaceLg
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
-                    Label {
-                        text: "Ro-Store"
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontPx(25)
-                        font.bold: true
-                        color: themePalette.windowText
+                    spacing: RoTokens.spaceXs
+                    Kirigami.Heading {
+                        level: 1
+                        text: "Bu cihaz"
                     }
-                    Label {
-                        text: "Project Ro uygulamalarını keşfet"
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontBody
+                    QQC2.Label {
+                        Layout.fillWidth: true
                         color: page.secondaryText
+                        elide: Text.ElideRight
+                        text: page.installedApps.length + " uygulama kurulu"
+                              + (page.installedCategoryCount > 0
+                                 ? " · " + page.installedCategoryCount + " kategori" : "")
                     }
-                }
-
-                ThemedIconButton {
-                    text: page.narrow ? "" : "Yüklemeler"
-                    themedIconName: "folder-download"
-                    icon.width: 18
-                    icon.height: 18
-                    Accessible.name: "Yüklemeler"
-                    onClicked: page.downloadsRequested()
-                }
-                ThemedIconButton {
-                    text: page.narrow ? "" : "Yenile"
-                    themedIconName: "view-refresh"
-                    icon.width: 18
-                    icon.height: 18
-                    Accessible.name: "Kataloğu yenile"
-                    onClicked: page.reloadRequested()
-                }
-            }
-
-            Rectangle {
-                x: page.sideMargin
-                width: page.contentWidth
-                height: heroContent.implicitHeight + metrics.spaceExtraLarge * 2
-                radius: metrics.radiusCard
-                antialiasing: true
-                clip: true
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.tint(themePalette.base, Qt.rgba(themePalette.highlight.r, themePalette.highlight.g, themePalette.highlight.b, 0.17)) }
-                    GradientStop { position: 1.0; color: themePalette.base }
-                }
-                border.color: metrics.iconTileBorderColor(themePalette.mid, themePalette.highlight)
-                border.width: 1
-
-                ColumnLayout {
-                    id: heroContent
-                    anchors.fill: parent
-                    anchors.margins: metrics.spaceExtraLarge
-                    spacing: metrics.spaceNormal
-
-                    Label {
-                        text: "UYGULAMA MAĞAZASI"
-                        color: page.accentText
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontCaption
-                        font.bold: true
-                    }
-                    Label {
+                    Flow {
                         Layout.fillWidth: true
-                        text: "Yeni favorini keşfet."
-                        color: themePalette.windowText
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontPx(page.narrow ? 26 : 32)
-                        font.bold: true
-                        wrapMode: Text.WordWrap
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Ro-ASD ve Fedora uygulamalarına göz at, Flatpak seçeneklerini keşfet ve yazılımlarını tek bir yerden yönet."
-                        color: page.secondaryText
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontBodyLarge
-                        wrapMode: Text.WordWrap
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: metrics.spaceNormal
-                        ThemedActionButton {
-                            text: "Uygulamaları keşfet"
-                            accented: true
-                            Layout.preferredHeight: Math.max(42, implicitHeight)
-                            onClicked: page.unifiedSearchRequested(page.catalog ? page.catalog.searchText : "")
-                        }
-                        Label {
-                            text: appsGrid.count + " uygulama"
-                            color: page.secondaryText
-                            font.family: metrics.systemFont.family
-                            font.pixelSize: metrics.fontSmall
-                            Layout.fillWidth: true
+                        spacing: RoTokens.spaceSm
+                        visible: page.sourceChips.length > 0
+                        Repeater {
+                            model: page.sourceChips
+                            // Bilgi çipi (etkileşimsiz): tek başına çipte hap biçim serbesttir.
+                            delegate: Rectangle {
+                                required property var modelData
+                                implicitWidth: chipLabel.implicitWidth + RoTokens.spaceMd * 2
+                                implicitHeight: chipLabel.implicitHeight + RoTokens.spaceXs * 2
+                                radius: height / 2
+                                color: Kirigami.ColorUtils.linearInterpolation(
+                                    Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                    RoTokens.opacityMixPressed)
+                                QQC2.Label {
+                                    id: chipLabel
+                                    anchors.centerIn: parent
+                                    text: parent.modelData.label
+                                    font: Kirigami.Theme.smallFont
+                                }
+                            }
                         }
                     }
                 }
-            }
-
-            RowLayout {
-                x: page.sideMargin
-                width: page.contentWidth
-                height: implicitHeight
-                spacing: metrics.spaceNormal
-
-                TextField {
-                    id: searchField
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(42, implicitHeight)
-                    placeholderText: "Uygulama adı, açıklama veya paket ara"
-                    text: page.catalog ? page.catalog.searchText : ""
-                    onTextChanged: if (page.catalog) page.catalog.searchText = text
-                    onAccepted: page.unifiedSearchRequested(text)
-                    Accessible.name: "Uygulama ara"
-                }
-                ComboBox {
-                    id: categoryBox
-                    Layout.preferredWidth: Math.min(220, page.contentWidth * 0.34)
-                    Layout.preferredHeight: Math.max(42, implicitHeight)
-                    model: page.catalog ? page.catalog.categories : ["Tümü"]
-                    onActivated: if (page.catalog) page.catalog.categoryFilter = currentText
-                    Accessible.name: "Kategori filtresi"
-                }
-                ThemedIconButton {
-                    text: page.narrow ? "" : "Ara"
-                    themedIconName: "system-search"
-                    icon.width: 18
-                    icon.height: 18
-                    Accessible.name: "Tüm kaynaklarda ara"
-                    onClicked: page.unifiedSearchRequested(searchField.text)
+                QQC2.Button {
+                    Layout.alignment: Qt.AlignTop
+                    icon.name: "view-refresh"
+                    highlighted: page.updateCount > 0
+                    text: page.updateCount > 0 ? page.formatCount(page.updateCount) + " güncelleme bekliyor"
+                                               : "Sistem güncel"
+                    onClicked: page.updatesRequested()
                 }
             }
 
+            // Ro-ASD sürüm duyurusu (veri bağlanana kadar görünmez).
+            ReleaseAnnouncement {
+                Layout.fillWidth: true
+                releaseInfo: page.releaseInfo
+                onDetailsRequested: page.releaseDetailsRequested()
+            }
+
+            // Ro-ASD deposu hazır değilse eylem kartı (var olan akış korunur).
             Rectangle {
+                Layout.fillWidth: true
                 visible: page.sourceManager && !page.sourceManager.checking
                          && !page.sourceManager.roAsdReady
-                x: page.sideMargin
-                width: page.contentWidth
-                implicitHeight: repoLayout.implicitHeight + metrics.spaceLarge * 2
-                height: visible ? implicitHeight : 0
-                radius: metrics.radiusPanel
-                color: themePalette.alternateBase
-                border.color: themePalette.mid
-                border.width: 1
+                implicitHeight: repoLayout.implicitHeight + RoTokens.spaceLg * 2
+                radius: RoTokens.radiusMd
+                color: page.cardColor
                 RowLayout {
                     id: repoLayout
                     anchors.fill: parent
-                    anchors.margins: metrics.spaceLarge
-                    spacing: metrics.spaceNormal
+                    anchors.margins: RoTokens.spaceLg
+                    spacing: RoTokens.spaceLg
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Label {
+                        spacing: RoTokens.spaceXs
+                        QQC2.Label {
                             text: "Ro-ASD uygulama kaynağı"
                             font.bold: true
-                            color: themePalette.windowText
                         }
-                        Label {
+                        QQC2.Label {
                             Layout.fillWidth: true
-                            text: page.sourceManager ? page.sourceManager.roAsdStatusText : ""
+                            wrapMode: Text.WordWrap
                             color: page.secondaryText
-                            wrapMode: Text.WordWrap
+                            text: page.sourceManager ? page.sourceManager.roAsdStatusText : ""
                         }
-                        Label {
-                            visible: page.sourceManager && page.sourceManager.repositoryActionError.length > 0
+                        QQC2.Label {
                             Layout.fillWidth: true
-                            text: page.sourceManager ? page.sourceManager.repositoryActionError : ""
-                            color: themePalette.text
+                            visible: page.sourceManager && page.sourceManager.repositoryActionError.length > 0
                             wrapMode: Text.WordWrap
+                            color: Kirigami.Theme.negativeTextColor
+                            text: page.sourceManager ? page.sourceManager.repositoryActionError : ""
                         }
                     }
-                    ThemedActionButton {
+                    QQC2.Button {
                         visible: page.sourceManager && page.sourceManager.roAsdActionAvailable
                         text: page.sourceManager && page.sourceManager.repositoryActionRunning
-                              ? "İşlem sürüyor…" : (page.sourceManager ? page.sourceManager.roAsdActionText : "")
+                              ? "İşlem sürüyor…"
+                              : (page.sourceManager ? page.sourceManager.roAsdActionText : "")
                         enabled: page.sourceManager && !page.sourceManager.repositoryActionRunning
                         onClicked: {
                             if (!page.sourceManager) return
@@ -284,166 +204,399 @@ Item {
                 }
             }
 
-            Column {
-                x: page.sideMargin
-                width: page.contentWidth
-                height: implicitHeight
-                spacing: metrics.spaceNormal
-
-                RowLayout {
-                    width: parent.width
-                    height: implicitHeight
-                    Label {
+            // Katalog yokken: yükleniyor ya da hata durumu.
+            Rectangle {
+                Layout.fillWidth: true
+                visible: !page.catalogReady
+                implicitHeight: stateColumn.implicitHeight + RoTokens.spaceXl * 2
+                radius: RoTokens.radiusLg
+                color: page.cardColor
+                ColumnLayout {
+                    id: stateColumn
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - RoTokens.spaceXl * 2, Kirigami.Units.gridUnit * 28)
+                    spacing: RoTokens.spaceMd
+                    readonly property bool busy: (page.roCatalog && page.roCatalog.loading) || page.fedoraLoading
+                    QQC2.BusyIndicator {
+                        Layout.alignment: Qt.AlignHCenter
+                        running: stateColumn.busy
+                        visible: stateColumn.busy
+                    }
+                    Kirigami.Heading {
                         Layout.fillWidth: true
-                        text: "Mağazan"
-                        color: themePalette.windowText
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontSection
-                        font.bold: true
+                        level: 3
+                        horizontalAlignment: Text.AlignHCenter
+                        text: stateColumn.busy ? "Katalog yükleniyor…" : "Katalog şu an alınamıyor"
                     }
-                    Label {
-                        text: page.catalog && page.catalog.loading ? "Katalog yenileniyor…" : ""
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
                         color: page.secondaryText
+                        text: stateColumn.busy
+                              ? "Vitrin ve öneriler katalog hazır olunca burada görünür."
+                              : (page.roCatalog && page.roCatalog.error.length > 0
+                                 ? page.roCatalog.error
+                                 : "Bağlantını kontrol edip yeniden dene. Kurulu uygulamaların aşağıda görünmeye devam eder.")
                     }
-                }
-
-                Flow {
-                    id: actionFlow
-                    width: parent.width
-                    height: implicitHeight
-                    spacing: metrics.spaceNormal
-                    property int columns: page.narrow ? 2 : 4
-                    property int tileWidth: Math.max(0, Math.floor((width - (columns - 1) * spacing) / columns))
-
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Tüm kaynaklarda ara"
-                        accented: true
-                        onClicked: page.unifiedSearchRequested(searchField.text)
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Fedora uygulamaları"
-                        outlined: true
-                        onClicked: page.fedoraCatalogRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Flatpak / Flathub"
-                        outlined: true
-                        onClicked: page.flatpakRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Sistem güncellemeleri"
-                        outlined: true
-                        onClicked: page.systemUpdatesRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Kurulu yazılımlar"
-                        outlined: true
-                        onClicked: page.installedSoftwareRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "Yazılım kaynakları"
-                        outlined: true
-                        onClicked: page.sourceSettingsRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "İşlem geçmişi"
-                        outlined: true
-                        onClicked: page.softwareHistoryRequested()
-                    }
-                    ThemedActionButton {
-                        width: actionFlow.tileWidth; height: 52
-                        text: "İndirme kuyruğu"
-                        outlined: true
-                        onClicked: page.downloadsRequested()
+                    QQC2.Button {
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: !stateColumn.busy
+                        text: "Yeniden dene"
+                        icon.name: "view-refresh"
+                        onClicked: page.reloadRequested()
                     }
                 }
             }
 
-            Column {
-                x: page.sideMargin
-                width: page.contentWidth
-                height: implicitHeight
-                spacing: metrics.spaceNormal
+            // Vitrin.
+            Rectangle {
+                id: showcase
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.round(Kirigami.Units.gridUnit * 11)
+                visible: page.slides.length > 0
+                radius: RoTokens.radiusLg
+                color: page.cardColor
+                clip: true
 
-                RowLayout {
-                    width: parent.width
-                    height: implicitHeight
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Öne çıkan Ro uygulamaları"
-                        color: themePalette.windowText
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontSection
-                        font.bold: true
-                    }
-                    Label {
-                        text: page.sourceManager && page.sourceManager.roAsdReady ? "Ro-ASD" : ""
-                        color: page.accentText
-                        font.bold: true
-                    }
+                property int current: 0
+                readonly property int count: page.slides.length
+
+                function goTo(i) {
+                    if (count === 0) return
+                    current = (i + count) % count
+                    slideTimer.restart()
                 }
-                Label {
-                    visible: page.catalog && page.catalog.error.length > 0
-                    width: parent.width
-                    text: page.catalog ? page.catalog.error : ""
-                    color: themePalette.text
-                    wrapMode: Text.WordWrap
+                onCountChanged: if (current >= count) current = 0
+
+                HoverHandler { id: showcaseHover }
+                // Fare üstündeyken ya da sayfa görünmezken otomatik geçiş durur.
+                Timer {
+                    id: slideTimer
+                    interval: 6500
+                    repeat: true
+                    running: showcase.count > 1 && !showcaseHover.hovered && page.visible
+                    onTriggered: showcase.current = (showcase.current + 1) % showcase.count
                 }
-                Label {
-                    visible: page.catalog && !page.catalog.loading
-                             && page.catalog.error.length === 0 && appsGrid.count === 0
-                    width: parent.width
-                    text: "Aramanla eşleşen uygulama bulunamadı."
-                    color: page.secondaryText
-                }
-                Item {
-                    id: gridArea
-                    width: parent.width
-                    property int cardWidth: Math.max(280, Math.ceil(300 * metrics.fontScale))
-                    property int cardHeight: Math.ceil(metrics.applicationCardHeight)
-                    property int gap: Math.ceil(metrics.spaceNormal)
-                    property int columns: page.narrow ? 1 : Math.max(1, Math.floor((width + gap) / (cardWidth + gap)))
-                    property int rows: Math.max(1, Math.ceil(appsGrid.count / columns))
-                    height: appsGrid.count === 0 ? 0 : rows * (cardHeight + gap)
-                    GridView {
-                        id: appsGrid
+
+                Repeater {
+                    model: page.slides
+                    delegate: Item {
+                        id: slide
+                        required property var modelData
+                        required property int index
+                        readonly property bool isApp: modelData.kind === "app"
+                        readonly property var app: isApp ? modelData.app : null
                         anchors.fill: parent
-                        cellWidth: page.narrow ? parent.width : gridArea.cardWidth + gridArea.gap
-                        cellHeight: gridArea.cardHeight + gridArea.gap
-                        model: page.catalog
-                        clip: false
-                        interactive: false
-                        delegate: Item {
-                            width: appsGrid.cellWidth
-                            height: appsGrid.cellHeight
-                            AppCard {
-                                anchors.horizontalCenter: page.narrow ? parent.horizontalCenter : undefined
-                                width: Math.min(gridArea.cardWidth, parent.width)
-                                titleText: model.appName
-                                summaryText: model.summary
-                                descriptionText: model.description
-                                categoryText: model.category
-                                versionText: model.latestVersion
-                                packageText: model.packageName
-                                iconUrl: model.iconUrl
-                                packageTransactionManager: page.packageTransactionManager
-                                statusRefreshSerial: page.packageStatusRefreshSerial
-                                onDetailRequested: function(title, summary, description, category, version, packageName, iconUrl) {
-                                    page.appSelected(title, summary, description, category, version, packageName, iconUrl)
+                        opacity: showcase.current === index ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity {
+                            NumberAnimation { duration: Kirigami.Units.longDuration }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: RoTokens.spaceXl
+                            anchors.bottomMargin: RoTokens.spaceXl + RoTokens.spaceLg
+                            spacing: RoTokens.spaceXl
+
+                            // Büyük simge (uygulama) ya da simge yığını (Keşfet slaydı).
+                            Item {
+                                Layout.preferredWidth: slide.isApp ? Kirigami.Units.gridUnit * 5
+                                                                   : Kirigami.Units.gridUnit * 7
+                                Layout.preferredHeight: Kirigami.Units.gridUnit * 5
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: page.width > 560
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: slide.isApp
+                                    radius: RoTokens.radiusLg
+                                    color: Kirigami.ColorUtils.linearInterpolation(
+                                        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                        RoTokens.opacityMixPressed)
+                                    QQC2.Label {
+                                        anchors.centerIn: parent
+                                        visible: appIcon.status !== Image.Ready
+                                        text: slide.app && slide.app.name ? slide.app.name.charAt(0).toUpperCase() : ""
+                                        font.bold: true
+                                        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
+                                        color: page.secondaryText
+                                    }
+                                    Image {
+                                        id: appIcon
+                                        anchors.fill: parent
+                                        anchors.margins: RoTokens.spaceMd
+                                        source: slide.app ? slide.app.iconUrl : ""
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectFit
+                                        sourceSize.width: 256
+                                        sourceSize.height: 256
+                                    }
+                                }
+                                Row {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: !slide.isApp
+                                    spacing: -Kirigami.Units.gridUnit * 1.2
+                                    Repeater {
+                                        model: slide.isApp || !page.catalog ? [] : page.catalog.recommendations("", 4)
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: Kirigami.Units.gridUnit * 3.4
+                                            height: width
+                                            radius: RoTokens.radiusMd
+                                            color: Kirigami.ColorUtils.linearInterpolation(
+                                                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                                RoTokens.opacityMixPressed)
+                                            Image {
+                                                anchors.fill: parent
+                                                anchors.margins: RoTokens.spaceSm
+                                                source: parent.modelData.iconUrl
+                                                asynchronous: true
+                                                fillMode: Image.PreserveAspectFit
+                                                sourceSize.width: 128
+                                                sourceSize.height: 128
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: RoTokens.spaceSm
+                                QQC2.Label {
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.highlightColor
+                                    text: slide.isApp
+                                          ? "Ro-ASD deposunda" + (slide.app.version ? " · sürüm " + slide.app.version : "")
+                                          : "Keşfet"
+                                }
+                                Kirigami.Heading {
+                                    Layout.fillWidth: true
+                                    level: 1
+                                    elide: Text.ElideRight
+                                    text: slide.isApp ? slide.app.name
+                                                      : (page.catalog ? page.formatCount(page.catalog.totalCount) : "0")
+                                                        + " uygulama seni bekliyor"
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                    color: page.secondaryText
+                                    text: slide.isApp ? slide.app.summary
+                                                      : "Ro-ASD, Fedora ve Flathub kataloglarına tek yerden göz at."
+                                }
+                                QQC2.Button {
+                                    Layout.topMargin: RoTokens.spaceSm
+                                    highlighted: true
+                                    text: slide.isApp ? (slide.app.installed ? "Aç" : "İncele") : "Keşfet'e git"
+                                    onClicked: {
+                                        if (slide.isApp)
+                                            page.appRequested(slide.app)
+                                        else
+                                            page.exploreRequested("")
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // Nokta göstergeleri.
+                Row {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: RoTokens.spaceLg
+                    spacing: RoTokens.spaceSm
+                    Repeater {
+                        model: showcase.count
+                        delegate: QQC2.AbstractButton {
+                            id: dot
+                            required property int index
+                            readonly property bool active: showcase.current === index
+                            width: active ? Kirigami.Units.gridUnit * 1.6 : Kirigami.Units.gridUnit * 0.6
+                            height: Kirigami.Units.gridUnit * 0.6
+                            Behavior on width { NumberAnimation { duration: Kirigami.Units.shortDuration } }
+                            Accessible.name: (index + 1) + ". slayt"
+                            onClicked: showcase.goTo(index)
+                            background: Rectangle {
+                                radius: height / 2
+                                color: dot.active
+                                       ? Kirigami.Theme.highlightColor
+                                       : Kirigami.ColorUtils.linearInterpolation(
+                                             Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.3)
+                            }
+                        }
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: RoTokens.spaceMd
+                    spacing: RoTokens.spaceXs
+                    visible: showcase.count > 1
+                    QQC2.ToolButton {
+                        icon.name: "go-previous"
+                        display: QQC2.AbstractButton.IconOnly
+                        text: "Önceki"
+                        onClicked: showcase.goTo(showcase.current - 1)
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "go-next"
+                        display: QQC2.AbstractButton.IconOnly
+                        text: "Sonraki"
+                        onClicked: showcase.goTo(showcase.current + 1)
+                    }
+                }
             }
-            Item { width: 1; height: metrics.spaceLarge }
+
+            // Uygulamaların: başlatıcı ızgarası.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: RoTokens.spaceMd
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Kirigami.Heading {
+                        level: 2
+                        text: "Uygulamaların"
+                        Layout.fillWidth: true
+                    }
+                    QQC2.Button {
+                        flat: true
+                        text: "Tümü"
+                        onClicked: page.installedRequested()
+                    }
+                }
+                QQC2.Label {
+                    visible: page.installedApps.length === 0
+                    text: "Henüz kurulu uygulama listesi okunamadı."
+                    color: page.secondaryText
+                }
+                Flow {
+                    id: launcher
+                    Layout.fillWidth: true
+                    spacing: RoTokens.spaceSm
+                    readonly property int columns: Math.max(2, Math.floor((width + spacing) / (Kirigami.Units.gridUnit * 6 + spacing)))
+                    readonly property real cellWidth: Math.floor((width - (columns - 1) * spacing) / columns)
+
+                    Repeater {
+                        model: page.installedApps.slice(0, 16)
+                        delegate: QQC2.AbstractButton {
+                            id: lapp
+                            required property var modelData
+                            width: launcher.cellWidth
+                            height: Math.round(Kirigami.Units.gridUnit * 6)
+                            hoverEnabled: true
+                            Accessible.name: modelData.name
+                            onClicked: page.installedAppRequested(modelData)
+
+                            background: Rectangle {
+                                radius: RoTokens.radiusMd
+                                color: lapp.down ? Kirigami.ColorUtils.linearInterpolation(
+                                                       Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                                       RoTokens.opacityMixPressed)
+                                     : (lapp.hovered || lapp.visualFocus)
+                                       ? Kirigami.ColorUtils.linearInterpolation(
+                                             Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                             RoTokens.opacityHover)
+                                       : "transparent"
+                                Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    visible: lapp.visualFocus
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: Kirigami.Theme.focusColor
+                                }
+                            }
+                            contentItem: Column {
+                                spacing: RoTokens.spaceSm
+                                topPadding: RoTokens.spaceSm
+                                Item {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Kirigami.Units.iconSizes.large
+                                    height: width
+                                    Kirigami.Icon {
+                                        id: themeIcon
+                                        anchors.fill: parent
+                                        source: lapp.modelData.appId || "application-x-executable"
+                                        fallback: "application-x-executable"
+                                        visible: launcherImage.status !== Image.Ready && valid
+                                    }
+                                    // Simge bulunamazsa baş harf.
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: RoTokens.radiusSm
+                                        visible: launcherImage.status !== Image.Ready && !themeIcon.valid
+                                        color: Kirigami.ColorUtils.linearInterpolation(
+                                            Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                            RoTokens.opacityMixPressed)
+                                        QQC2.Label {
+                                            anchors.centerIn: parent
+                                            text: lapp.modelData.name.charAt(0).toUpperCase()
+                                            font.bold: true
+                                            color: page.secondaryText
+                                        }
+                                    }
+                                    Image {
+                                        id: launcherImage
+                                        anchors.fill: parent
+                                        source: lapp.modelData.iconUrl || ""
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectFit
+                                        sourceSize.width: 128
+                                        sourceSize.height: 128
+                                    }
+                                }
+                                QQC2.Label {
+                                    width: lapp.width - RoTokens.spaceSm * 2
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: lapp.modelData.name
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 2
+                                    wrapMode: Text.WordWrap
+                                    font: Kirigami.Theme.smallFont
+                                }
+                            }
+
+                            // Fare ya da klavye odağı üstteyken hızlı "Aç".
+                            QQC2.ToolButton {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                visible: lapp.hovered || activeFocus
+                                icon.name: "media-playback-start"
+                                display: QQC2.AbstractButton.IconOnly
+                                text: "Aç"
+                                Accessible.name: lapp.modelData.name + " uygulamasını aç"
+                                onClicked: page.launchRequested(lapp.modelData)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Kurulu uygulamaların en çok olduğu kategorilerden öneriler.
+            Repeater {
+                model: page.topCategories
+                delegate: AppStrip {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    title: modelData.name + " için öneriler"
+                    note: "Bu kategoride " + modelData.count + " uygulaman var"
+                    actionText: "Keşfet'te aç"
+                    apps: page.catalog && page.catalog.totalCount >= 0
+                          ? page.catalog.recommendations(modelData.key, 14) : []
+                    onAppClicked: function(app) { page.appRequested(app) }
+                    onActionClicked: page.exploreRequested(modelData.key)
+                }
+            }
         }
     }
 }

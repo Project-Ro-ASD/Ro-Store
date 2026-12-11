@@ -38,6 +38,10 @@ qt_add_executable(ro-store
     src/CatalogModel.cpp
     src/FedoraPackageModel.h
     src/FedoraPackageModel.cpp
+    src/UnifiedCatalogModel.h
+    src/UnifiedCatalogModel.cpp
+    src/UnifiedCatalogFeeder.h
+    src/UnifiedCatalogFeeder.cpp
     src/InstalledRpmModel.h
     src/InstalledRpmModel.cpp
     src/SoftwareHistoryModel.h
@@ -113,6 +117,7 @@ qt_add_qml_module(ro-store
         qml/pages/DownloadsPage.qml
         qml/pages/FedoraCatalogPage.qml
         qml/pages/UnifiedSearchPage.qml
+        qml/pages/ExplorePage.qml
         qml/pages/SystemUpdatesPage.qml
         qml/pages/FlatpakPage.qml
         qml/pages/InstalledSoftwarePage.qml
@@ -129,6 +134,9 @@ qt_add_qml_module(ro-store
         qml/components/DownloadQueueCard.qml
         qml/components/SidebarNav.qml
         qml/components/ProgressRing.qml
+        qml/components/AppTile.qml
+        qml/components/AppStrip.qml
+        qml/components/ReleaseAnnouncement.qml
         qml/theme/RoTokens.qml
 )
 
@@ -262,6 +270,15 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-catalog-cache-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-catalog-cache-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
     add_test(NAME catalog-cache COMMAND ro-store-catalog-cache-test)
+
+    qt_add_executable(ro-store-unified-catalog-test
+        tests/catalog/test_unified.cpp
+        src/UnifiedCatalogModel.cpp
+        src/UnifiedCatalogModel.h
+    )
+    target_include_directories(ro-store-unified-catalog-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-unified-catalog-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME unified-catalog COMMAND ro-store-unified-catalog-test)
 
     qt_add_executable(ro-store-source-settings-test
         tests/sources/test_repository_settings.cpp

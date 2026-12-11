@@ -78,6 +78,9 @@ public:
     static QUrl catalogUrlFromPointer(const QByteArray &pointer);
     static QUrl channelPointerUrl(const QString &channel, const QString &architecture);
     Q_INVOKABLE QVariantList searchSnapshot(const QString &query) const;
+    // Süzgeçten bağımsız tüm katalog (birleşik katalog için). Alanlar: id, packageName,
+    // name, summary, description, category, developer, version, iconUrl, featured, priority.
+    Q_INVOKABLE QVariantList allEntries() const;
 
 signals:
     void loadingChanged();
@@ -85,6 +88,8 @@ signals:
     void searchTextChanged();
     void categoryFilterChanged();
     void categoriesChanged();
+    // Yeni bir katalog anlık görüntüsü ayrıştırıldı (arama süzgeci değişimlerinde yayılmaz).
+    void catalogLoaded();
 
 private:
     void setLoading(bool value);

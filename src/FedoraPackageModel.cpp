@@ -44,6 +44,7 @@ void FedoraPackageModel::applyMetadata(QHash<QString, AppMetadata> next, bool re
         emit categoryFilterChanged();
     }
     notifyMetadataUpdated();
+    emit metadataChanged();
     if (refreshQuery && !m_metadataByPackage.isEmpty())
         runQuery(m_query);
 }
@@ -75,6 +76,15 @@ bool FedoraPackageModel::loadMetadataCache()
         meta.iconUrl = value.value(QStringLiteral("icon")).toString().left(1024);
         meta.description = value.value(QStringLiteral("description")).toString().left(4000);
         meta.appId = value.value(QStringLiteral("appId")).toString().left(256);
+        meta.date = value.value(QStringLiteral("date")).toString().left(10);
+        meta.license = value.value(QStringLiteral("license")).toString().left(120);
+        for (const QJsonValue &cat : value.value(QStringLiteral("categories")).toArray()) {
+            if (meta.categories.size() >= 16) break;
+            if (cat.isString()) meta.categories.append(cat.toString().left(48));
+        }
+        // Eski önbellekte yalnız ilk kategori vardı.
+        if (meta.categories.isEmpty() && !meta.category.isEmpty())
+            meta.categories.append(meta.category);
         for (const QJsonValue &image : value.value(QStringLiteral("screenshots")).toArray()) {
             if (meta.screenshotUrls.size() >= 4) break;
             if (image.isString()) meta.screenshotUrls.append(image.toString().left(1024));
@@ -99,6 +109,9 @@ void FedoraPackageModel::saveMetadataCache() const
             {QStringLiteral("icon"), meta.iconUrl},
             {QStringLiteral("description"), meta.description},
             {QStringLiteral("appId"), meta.appId},
+            {QStringLiteral("date"), meta.date},
+            {QStringLiteral("license"), meta.license},
+            {QStringLiteral("categories"), QJsonArray::fromStringList(meta.categories)},
             {QStringLiteral("screenshots"), QJsonArray::fromStringList(meta.screenshotUrls)}
         });
     }
@@ -121,6 +134,8 @@ void FedoraPackageModel::saveMetadataCache() const
 #include <AppStreamQt/icon.h>
 #include <AppStreamQt/screenshot.h>
 #include <AppStreamQt/image.h>
+#include <AppStreamQt/release.h>
+#include <AppStreamQt/release-list.h>
 #endif
 
 namespace {
@@ -237,6 +252,28 @@ QVariantMap FedoraPackageModel::availableForAppId(const QString &appId) const
         }
     }
     return {};
+}
+
+QVariantList FedoraPackageModel::appStreamEntries() const
+{
+    QVariantList rows;
+    rows.reserve(m_metadataByPackage.size());
+    for (auto it = m_metadataByPackage.cbegin(); it != m_metadataByPackage.cend(); ++it) {
+        const AppMetadata &meta = it.value();
+        rows.append(QVariantMap{
+            {QStringLiteral("packageName"), it.key()},
+            {QStringLiteral("appId"), meta.appId},
+            {QStringLiteral("name"), meta.title},
+            {QStringLiteral("summary"), meta.summary},
+            {QStringLiteral("description"), meta.description},
+            {QStringLiteral("categories"), meta.categories},
+            {QStringLiteral("iconUrl"), meta.iconUrl},
+            {QStringLiteral("screenshotCount"), static_cast<int>(meta.screenshotUrls.size())},
+            {QStringLiteral("date"), meta.date},
+            {QStringLiteral("license"), meta.license}
+        });
+    }
+    return rows;
 }
 
 void FedoraPackageModel::setLoading(bool value)
@@ -671,6 +708,13 @@ void FedoraPackageModel::startMetadataLoad()
                 continue;
             const QString summary = component.summary().simplified();
             const QString category = component.categories().value(0);
+            const QStringList allCategories = component.categories();
+            QString releaseDate;
+            for (const auto &release : component.releasesPlain().entries()) {
+                const QString day = release.timestamp().date().toString(Qt::ISODate);
+                if (!day.isEmpty() && day > releaseDate) releaseDate = day;
+            }
+            const QString license = component.projectLicense().left(120);
             const QString iconUrl = appStreamIconSource(component);
             const QString description = appStreamPlainDescription(component);
             const QStringList screenshotUrls = appStreamScreenshots(component);
@@ -679,7 +723,8 @@ void FedoraPackageModel::startMetadataLoad()
             for (const auto &packageName : component.packageNames()) {
                 if (!packageName.isEmpty() && !next.contains(packageName)) {
                     next.insert(packageName, {title, summary, category, iconUrl,
-                                              description, screenshotUrls, appId});
+                                              description, screenshotUrls, appId,
+                                              allCategories, releaseDate, license});
                     if (!description.isEmpty())
                         ++descriptions;
                     if (!screenshotUrls.isEmpty())

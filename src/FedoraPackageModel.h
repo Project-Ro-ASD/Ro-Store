@@ -70,6 +70,10 @@ public:
     Q_INVOKABLE void loadMore();
     Q_INVOKABLE QVariantMap at(int row) const;
     Q_INVOKABLE QVariantMap availableForAppId(const QString &appId) const;
+    // Tüm AppStream masaüstü uygulamaları (arama sorgusundan bağımsız): birleşik katalog için.
+    // Alanlar: packageName, appId, name, summary, description, categories, iconUrl,
+    // screenshotCount, date, license.
+    QVariantList appStreamEntries() const;
     void setSourceFilter(const QString &source);
     void setCategoryFilter(const QString &category);
 
@@ -83,6 +87,8 @@ signals:
     void categoryFilterChanged();
     void totalResultsChanged();
     void hasMoreChanged();
+    // AppStream üstverisi yüklendi veya yenilendi (birleşik katalog yeniden kurulur).
+    void metadataChanged();
 
 private:
     void runQuery(const QString &name);
@@ -100,6 +106,10 @@ private:
         QString description;
         QStringList screenshotUrls;
         QString appId;
+        // Birleşik katalog için: tüm freedesktop kategorileri, son sürüm tarihi (yyyy-MM-dd) ve lisans.
+        QStringList categories;
+        QString date;
+        QString license;
     };
     QString metadataCachePath() const;
     bool loadMetadataCache();

@@ -12,7 +12,9 @@ Rectangle {
     // "home", "explore", "installed", "updates", "settings" ya da "" (hiçbiri).
     property string currentSection: "home"
     property string currentCategory: ""
+    // Kategoriler: [{key, name, icon, count}] (UnifiedCatalogModel.categoryList).
     property var categories: []
+    property int exploreCount: -1
     // Sayılar: -1 = bilinmiyor (rozet gösterilmez).
     property int installedCount: -1
     property int updateCount: 0
@@ -38,6 +40,8 @@ Rectangle {
     ]
 
     function countFor(key) {
+        if (key === "explore")
+            return nav.exploreCount
         if (key === "installed")
             return nav.installedCount
         if (key === "updates")
@@ -187,14 +191,14 @@ Rectangle {
             delegate: QQC2.AbstractButton {
                 id: catButton
                 required property var modelData
-                readonly property bool selected: nav.currentCategory === modelData
+                readonly property bool selected: nav.currentCategory === modelData.key
                 width: ListView.view.width
                 implicitHeight: 34
                 hoverEnabled: true
                 Accessible.role: Accessible.Button
-                Accessible.name: modelData
+                Accessible.name: modelData.name + (modelData.count > 0 ? ", " + modelData.count : "")
                 Accessible.selected: selected
-                onClicked: nav.categoryRequested(modelData)
+                onClicked: nav.categoryRequested(modelData.key)
 
                 background: Rectangle {
                     radius: RoTokens.radiusSm
@@ -208,13 +212,27 @@ Rectangle {
                         border.color: Kirigami.Theme.focusColor
                     }
                 }
-                contentItem: QQC2.Label {
-                    leftPadding: RoTokens.spaceMd
-                    rightPadding: RoTokens.spaceMd
-                    verticalAlignment: Text.AlignVCenter
-                    text: catButton.modelData
-                    font.bold: catButton.selected
-                    elide: Text.ElideRight
+                contentItem: RowLayout {
+                    spacing: RoTokens.spaceMd
+                    Kirigami.Icon {
+                        Layout.leftMargin: RoTokens.spaceMd
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        source: catButton.modelData.icon
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: catButton.modelData.name
+                        font.bold: catButton.selected
+                        elide: Text.ElideRight
+                    }
+                    QQC2.Label {
+                        Layout.rightMargin: RoTokens.spaceMd
+                        visible: catButton.modelData.count > 0
+                        text: catButton.modelData.count
+                        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.85
+                        color: nav.secondaryText
+                    }
                 }
             }
         }

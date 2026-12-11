@@ -29,6 +29,12 @@ ApplicationWindow {
     property bool qaUpdatesPreview: false
     property bool qaSourceSettingsPreview: false
     property bool qaDrawerPreview: false
+    // QA: sahte katalog (yalnız --qa-fake-catalog); Keşfet'i doğrudan açma.
+    property bool qaFakeCatalog: false
+    property bool qaEmptyCatalog: false
+    property bool qaOpenExplore: false
+    property string qaExploreCategory: ""
+    property string qaSearch: ""
     // QA: sahte indirme kartı (gerçek işlem yok). main.cpp --qa-download-preview ile doldurur.
     property var qaPreviewTransaction: null
     property var qaPreviewQueue: []
@@ -41,9 +47,14 @@ ApplicationWindow {
     property string currentCategory: ""
     readonly property bool compactLayout: width < 760
 
-    // Keşfet hedefi. Aşama 2'de bu sinyal gerçek Keşfet sayfasına bağlanacak;
-    // şimdilik tüm kaynaklarda arama sayfasına yönlendirilir.
+    // Keşfet hedefi: category bir mağaza kategorisi anahtarıdır ("" = genel bakış).
     signal exploreRequested(string category, string query)
+
+    // Üstte kategori sekmeleri yalnız Keşfet sayfası en üstteyken görünür.
+    readonly property bool exploreOnTop: stackView.currentItem !== null
+                                         && stackView.currentItem.isExplore === true
+    // Sahte katalogda güncelleme sayısı da sahtedir.
+    readonly property int shownUpdateCount: root.qaFakeCatalog ? 7 : backgroundUpdates.updateCount
 
     function openExplore(category, query) {
         root.currentCategory = category || ""
@@ -63,12 +74,14 @@ ApplicationWindow {
             root.currentSection = "home"
             return
         }
-        if (root.currentSection === section && stackView.depth === 2)
+        // Keşfet kenar çubuğundan her seçildiğinde genel bakışa döner (aramayı temizler).
+        if (section !== "explore" && root.currentSection === section && stackView.depth === 2)
             return
-        stackView.pop(null, StackView.Immediate)
+        if (section !== "explore")
+            stackView.pop(null, StackView.Immediate)
         switch (section) {
         case "explore":
-            root.openExplore(root.currentCategory, catalogModel.searchText)
+            root.openExplore("", "")
             break
         case "installed":
             root.pushSection(section, installedSoftwarePageComponent)
@@ -80,6 +93,21 @@ ApplicationWindow {
             root.pushSection(section, sourceSettingsPageComponent)
             break
         }
+    }
+
+    // Üst arama kutusu: metin değişince kısa gecikmeyle birleşik kataloğu süzer;
+    // Keşfet açık değilse sonuçlar için Keşfet sayfasına geçilir.
+    function applySearch() {
+        const query = topSearch.text.trim()
+        unifiedCatalog.searchText = query
+        if (query.length > 0 && !root.exploreOnTop)
+            root.showExplorePage()
+    }
+
+    Timer {
+        id: searchDebounce
+        interval: 200
+        onTriggered: root.applySearch()
     }
 
     function openSearch(query) {
@@ -101,21 +129,128 @@ ApplicationWindow {
         return n + (flatpakManager.installed ? flatpakManager.installed.length : 0)
     }
 
-    readonly property var sidebarCategories: {
-        const all = catalogModel.categories || []
-        const result = []
-        for (let i = 0; i < all.length; ++i)
-            if (all[i] !== "Tümü")
-                result.push(all[i])
-        return result
+    // Kenar çubuğu kategorileri: [{key, name, icon, count}].
+    readonly property var sidebarCategories: unifiedCatalog.categoryList
+
+    // Ana sayfa başlatıcı ızgarası: kurulu RPM uygulamaları + Flatpak uygulamaları.
+    // Simgeler, katalogda eşleşen kayıttan (varsa) alınır.
+    readonly property var installedApps: {
+        const apps = []
+        if (root.qaFakeCatalog) {
+            if (unifiedCatalog.totalCount <= 0)
+                return apps
+            const fake = unifiedCatalog.installedApps(64)
+            for (let i = 0; i < fake.length; ++i) {
+                const f = fake[i]
+                apps.push({ name: f.name, appId: f.appId, iconUrl: f.iconUrl,
+                            source: f.primarySource === "flathub" ? "flatpak" : "rpm",
+                            packageName: f.rpmPackage || f.roPackage, scope: "user" })
+            }
+            return apps
+        }
+        const icons = {}
+        const ids = []
+        const rpmRows = installedRpm.packages
+        for (let i = 0; i < rpmRows.length; ++i) {
+            const row = rpmRows[i]
+            if (!row.isApplication)
+                continue
+            const appId = row.appIds && row.appIds.length > 0 ? row.appIds[0] : ""
+            apps.push({ name: row.displayName || row.name, appId: appId, iconUrl: "",
+                        source: "rpm", packageName: row.name, scope: "" })
+            if (appId.length > 0) ids.push(appId)
+        }
+        const fpRows = flatpakManager.installed || []
+        for (let i = 0; i < fpRows.length; ++i) {
+            apps.push({ name: fpRows[i].name || fpRows[i].id, appId: fpRows[i].id, iconUrl: "",
+                        source: "flatpak", packageName: "", scope: fpRows[i].scope || "user" })
+            ids.push(fpRows[i].id)
+        }
+        if (unifiedCatalog.totalCount > 0 && ids.length > 0) {
+            const found = unifiedCatalog.byIds(ids)
+            for (let i = 0; i < found.length; ++i) {
+                if (found[i].iconUrl.length === 0) continue
+                icons[found[i].appId.toLowerCase()] = found[i].iconUrl
+                if (found[i].flatpakId.length > 0)
+                    icons[found[i].flatpakId.toLowerCase()] = found[i].iconUrl
+            }
+            for (let i = 0; i < apps.length; ++i)
+                apps[i].iconUrl = icons[apps[i].appId.toLowerCase()] || ""
+        }
+        apps.sort(function(a, b) { return a.name.localeCompare(b.name, "tr") })
+        return apps
     }
 
     onExploreRequested: function(category, query) {
-        // Geçici hedef: Aşama 2 Keşfet sayfasını getirene kadar arama sayfası.
+        unifiedCatalog.subcategory = ""
+        unifiedCatalog.category = category
+        topSearch.text = query
+        unifiedCatalog.searchText = query
+        root.showExplorePage()
+    }
+
+    // Keşfet sayfası zaten en üstteyse dokunmaz; değilse yığını tabana indirip açar.
+    function showExplorePage() {
         root.currentSection = "explore"
-        if (category.length > 0)
-            catalogModel.categoryFilter = category
-        stackView.push(unifiedSearchPageComponent, {initialQuery: query})
+        const top = stackView.currentItem
+        if (top && top.isExplore === true)
+            return
+        stackView.pop(null, StackView.Immediate)
+        stackView.push(explorePageComponent)
+    }
+
+    // Birleşik katalog kaydından uygun ayrıntı sayfasını açar: Ro-ASD, sonra Fedora, sonra Flathub.
+    function openUnifiedApp(app) {
+        if (app.sources.indexOf("roasd") >= 0 || app.sources.indexOf("fedora") >= 0) {
+            const ro = app.sources.indexOf("roasd") >= 0
+            stackView.push(detailPageComponent, {
+                appName: app.name,
+                summaryText: app.summary,
+                descriptionText: app.description || app.summary,
+                categoryText: app.categoryName || (ro ? "Ro-ASD" : "Fedora RPM"),
+                versionText: app.version,
+                packageName: ro ? app.roPackage : app.rpmPackage,
+                packageRepository: ro ? "ro-asd" : "fedora",
+                iconUrl: app.iconUrl
+            })
+        } else if (app.flatpakId.length > 0) {
+            const row = flatpakManager.catalogApp("user", "flathub", app.flatpakId)
+            stackView.push(flatpakDetailPageComponent, {
+                appData: row && row.id ? row : { id: app.flatpakId, name: app.name, scope: "user",
+                                                 origin: "flathub", version: app.version }
+            })
+        }
+    }
+
+    // Başlatıcı ızgarasından: kurulu uygulamanın ayrıntısı.
+    function openInstalledApp(app) {
+        if (app.source === "flatpak") {
+            const rows = flatpakManager.installed || []
+            for (let i = 0; i < rows.length; ++i) {
+                if (rows[i].id === app.appId) {
+                    stackView.push(flatpakDetailPageComponent, {appData: rows[i]})
+                    return
+                }
+            }
+            return
+        }
+        const hits = app.appId.length > 0 ? unifiedCatalog.byIds([app.appId]) : []
+        if (hits.length > 0) {
+            root.openUnifiedApp(hits[0])
+            return
+        }
+        stackView.push(detailPageComponent, {
+            appName: app.name, packageName: app.packageName, packageRepository: "fedora",
+            categoryText: "Fedora RPM", summaryText: "", descriptionText: "",
+            versionText: "", iconUrl: ""
+        })
+    }
+
+    function launchInstalledApp(app) {
+        if (app.source === "flatpak")
+            flatpakManager.launch(app.scope || "user", app.appId)
+        else
+            appLauncher.launch(app.packageName)
     }
 
 
@@ -333,6 +468,29 @@ ApplicationWindow {
         id: catalogModel
     }
 
+    // Keşfet ve ana sayfa için birleşik katalog: Ro-ASD + Fedora AppStream + Flathub.
+    FedoraPackageModel {
+        id: fedoraCatalog
+    }
+
+    UnifiedCatalogModel {
+        id: unifiedCatalog
+    }
+
+    UnifiedCatalogFeeder {
+        target: unifiedCatalog
+        roAsd: catalogModel
+        fedora: fedoraCatalog
+        flatpak: flatpakManager
+        installedRpm: installedRpm
+        qaSample: root.qaFakeCatalog
+        qaEmpty: root.qaEmptyCatalog
+    }
+
+    AppLauncher {
+        id: appLauncher
+    }
+
     SystemUpdateModel {
         id: backgroundUpdates
     }
@@ -541,7 +699,8 @@ ApplicationWindow {
             currentCategory: root.currentCategory
             categories: root.sidebarCategories
             installedCount: root.installedBadgeCount
-            updateCount: backgroundUpdates.updateCount
+            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.totalCount : -1
+            updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
             previewTransaction: root.qaPreviewTransaction
@@ -591,67 +750,81 @@ ApplicationWindow {
                         Layout.maximumWidth: 560
                         placeholderText: "Uygulama adı, açıklama veya paket ara"
                         Accessible.name: "Uygulama ara"
-                        text: catalogModel.searchText
-                        onTextChanged: {
-                            if (catalogModel.searchText !== text)
-                                catalogModel.searchText = text
+                        onTextChanged: searchDebounce.restart()
+                        onAccepted: {
+                            searchDebounce.stop()
+                            root.applySearch()
                         }
-                        onAccepted: root.openSearch(text)
                     }
                     Item { Layout.fillWidth: true }
                 }
             }
 
+            // Kategori sekmeleri: yalnız Keşfet sayfası en üstteyken.
+            TabBar {
+                id: categoryTabs
+                anchors.top: topBar.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: RoTokens.spaceSm
+                anchors.rightMargin: RoTokens.spaceSm
+                visible: root.exploreOnTop
+                height: visible ? implicitHeight : 0
+                currentIndex: {
+                    const list = unifiedCatalog.categoryList
+                    for (let i = 0; i < list.length; ++i)
+                        if (list[i].key === unifiedCatalog.category)
+                            return i + 1
+                    return 0
+                }
+
+                TabButton {
+                    text: "Tümü"
+                    icon.name: "view-grid"
+                    width: implicitWidth
+                    onClicked: root.openExplore("", "")
+                }
+                Repeater {
+                    model: unifiedCatalog.categoryList
+                    delegate: TabButton {
+                        required property var modelData
+                        text: modelData.name
+                        icon.name: modelData.icon
+                        width: implicitWidth
+                        onClicked: root.openExplore(modelData.key, "")
+                    }
+                }
+            }
+
             StackView {
                 id: stackView
-                anchors.top: topBar.bottom
+                anchors.top: categoryTabs.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 onDepthChanged: if (depth === 1) root.currentSection = "home"
 
                 initialItem: HomePage {
-                    catalog: catalogModel
-                    packageTransactionManager: transactionManager
+                    catalog: unifiedCatalog
+                    roCatalog: catalogModel
                     sourceManager: sourceManager
+                    updateCount: root.shownUpdateCount
+                    installedApps: root.installedApps
+                    // Ro-ASD sürüm duyurusu: gerçek veri kaynağı Aşama 3'te bağlanacak.
+                    releaseInfo: root.qaFakeCatalog
+                                 ? { name: "Ro-ASD v2", version: "v2", current: "v1",
+                                     summary: "Şu an Ro-ASD v1 kullanıyorsun. Uygulamaların, dosyaların ve ayarların korunur." }
+                                 : null
 
-                    onRepositoryActionRequested: {
-                        sourceManager.executeRoAsdAction()
-                    }
-
-                    onReloadRequested: {
-                        catalogModel.loadChannel("beta")
-                    }
-
-                    onDownloadsRequested: {
-                        stackView.push(downloadsPageComponent)
-                    }
-
-                    onFedoraCatalogRequested: {
-                        root.pushSection("explore", fedoraCatalogComponent)
-                    }
-                    onUnifiedSearchRequested: function(query) {
-                        root.openExplore("", query)
-                    }
-                    onSystemUpdatesRequested: {
-                        root.pushSection("updates", systemUpdatesPageComponent)
-                    }
-                    onFlatpakRequested: root.pushSection("explore", flatpakPageComponent)
-                    onInstalledSoftwareRequested: root.pushSection("installed", installedSoftwarePageComponent)
-                    onSoftwareHistoryRequested: root.pushSection("settings", softwareHistoryPageComponent)
-                    onSourceSettingsRequested: root.pushSection("settings", sourceSettingsPageComponent)
-
-                    onAppSelected: function(title, summary, description, category, version, packageName, iconUrl) {
-                        stackView.push(detailPageComponent, {
-                            appName: title,
-                            summaryText: summary,
-                            descriptionText: description,
-                            categoryText: category,
-                            versionText: version,
-                            packageName: packageName,
-                            iconUrl: iconUrl
-                        })
-                    }
+                    onRepositoryActionRequested: sourceManager.executeRoAsdAction()
+                    onReloadRequested: catalogModel.loadChannel("beta")
+                    onUpdatesRequested: root.openSection("updates")
+                    onInstalledRequested: root.openSection("installed")
+                    onExploreRequested: function(category) { root.openExplore(category, "") }
+                    onAppRequested: function(app) { root.openUnifiedApp(app) }
+                    onInstalledAppRequested: function(app) { root.openInstalledApp(app) }
+                    onLaunchRequested: function(app) { root.launchInstalledApp(app) }
+                    onReleaseDetailsRequested: root.openSection("updates")
                 }
             }
         }
@@ -676,7 +849,8 @@ ApplicationWindow {
             currentCategory: root.currentCategory
             categories: root.sidebarCategories
             installedCount: root.installedBadgeCount
-            updateCount: backgroundUpdates.updateCount
+            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.totalCount : -1
+            updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
             previewTransaction: root.qaPreviewTransaction
@@ -684,6 +858,17 @@ ApplicationWindow {
             onSectionRequested: function(section) { navDrawer.close(); root.openSection(section) }
             onCategoryRequested: function(category) { navDrawer.close(); root.openExplore(category, "") }
             onDownloadsRequested: { navDrawer.close(); stackView.push(downloadsPageComponent) }
+        }
+    }
+
+    Component {
+        id: explorePageComponent
+        ExplorePage {
+            catalog: unifiedCatalog
+            roCatalog: catalogModel
+            onAppRequested: function(app) { root.openUnifiedApp(app) }
+            onCategoryRequested: function(category) { root.openExplore(category, "") }
+            onReloadRequested: catalogModel.loadChannel("beta")
         }
     }
 
@@ -748,6 +933,7 @@ ApplicationWindow {
             flatpak: flatpakManager
             packageTransactionManager: transactionManager
             onBackRequested: stackView.pop()
+            onHistoryRequested: stackView.push(softwareHistoryPageComponent)
         }
     }
 
@@ -858,9 +1044,17 @@ ApplicationWindow {
             root.pushSection("settings", sourceSettingsPageComponent)
         if (qaDrawerPreview)
             navDrawer.open()
+        if (qaOpenExplore)
+            root.openExplore(qaExploreCategory, "")
+        if (qaSearch.length > 0)
+            topSearch.text = qaSearch
         sourceManager.refresh()
         installedRpm.refresh()
 
-        catalogModel.loadChannel("beta")
+        // Birleşik katalog Flathub verisini de ister; salt okunur okuma, hiçbir kurulum yapmaz.
+        if (!qaFakeCatalog && !flatpakManager.busy && !flatpakManager.loading)
+            flatpakManager.refresh()
+        if (!qaFakeCatalog)
+            catalogModel.loadChannel("beta")
     }
 }
