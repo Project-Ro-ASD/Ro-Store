@@ -123,6 +123,7 @@ qt_add_qml_module(ro-store
         qml/pages/InstalledSoftwarePage.qml
         qml/pages/SoftwareHistoryPage.qml
         qml/pages/SourceSettingsPage.qml
+        qml/pages/SettingsPage.qml
         qml/pages/FlatpakDetailPage.qml
         qml/components/AppCard.qml
         qml/components/ThemeMetrics.qml
@@ -137,6 +138,18 @@ qt_add_qml_module(ro-store
         qml/components/AppTile.qml
         qml/components/AppStrip.qml
         qml/components/ReleaseAnnouncement.qml
+        qml/components/ThemePalette.qml
+        qml/components/AppIconFrame.qml
+        qml/components/Tag.qml
+        qml/components/FactBox.qml
+        qml/components/NoteBox.qml
+        qml/components/CardFrame.qml
+        qml/components/SourcePicker.qml
+        qml/components/SourceRow.qml
+        qml/components/InfoPanel.qml
+        qml/components/ScreenshotGallery.qml
+        qml/components/DetailScaffold.qml
+        qml/components/AppPreviewDrawer.qml
         qml/theme/RoTokens.qml
 )
 

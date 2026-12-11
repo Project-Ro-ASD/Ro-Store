@@ -1,4 +1,5 @@
 import QtQuick
+import org.kde.kirigami as Kirigami
 import QtQuick.Controls
 import "../components"
 import RoStore 1.0
@@ -8,23 +9,20 @@ Item {
 
     ThemeMetrics { id: metrics }
 
-    SystemPalette {
+    ThemePalette {
         id: themePalette
     }
 
     // System-controlled readable secondary labels (not QPalette.mid).
-    readonly property color secondaryText: Qt.rgba(
-        themePalette.text.r, themePalette.text.g, themePalette.text.b, 0.76)
-    readonly property color secondaryWindowText: Qt.rgba(
-        themePalette.windowText.r, themePalette.windowText.g, themePalette.windowText.b, 0.76)
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+    readonly property color secondaryWindowText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
 
     // Blend the active accent with the foreground to keep meaningful labels
     // colored but comfortable in both light and dark color schemes.
-    readonly property color mutedAccent: Qt.rgba(
-        themePalette.highlight.r * 0.6 + themePalette.text.r * 0.4,
-        themePalette.highlight.g * 0.6 + themePalette.text.g * 0.4,
-        themePalette.highlight.b * 0.6 + themePalette.text.b * 0.4,
-        1.0)
+    readonly property color mutedAccent: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.highlightColor, Kirigami.Theme.textColor, 0.4)
     property var packageTransactionManager: null
 
     property bool narrow: width < Math.max(760, Math.ceil(760 * metrics.fontScale))
@@ -252,8 +250,6 @@ Item {
 
                 radius: metrics.radiusPanel
                 color: themePalette.base
-                border.color: page.secondaryText
-                border.width: 1
 
                 Text {
                     anchors.centerIn: parent
@@ -288,8 +284,6 @@ Item {
 
                 radius: metrics.radiusPanel
                 color: themePalette.base
-                border.color: page.secondaryText
-                border.width: 1
                 clip: true
 
                 Text {
@@ -333,8 +327,6 @@ Item {
 
                     radius: metrics.radiusBadge
                     color: themePalette.button
-                    border.color: themePalette.mid
-                    border.width: 1
                     clip: true
 
                     Rectangle {
@@ -508,8 +500,6 @@ Item {
 
                 radius: metrics.radiusInner
                 color: themePalette.base
-                border.color: themePalette.button
-                border.width: 1
 
                 Text {
                     anchors.centerIn: parent
@@ -551,8 +541,6 @@ Item {
 
                     radius: metrics.radiusInner
                     color: themePalette.base
-                    border.color: themePalette.button
-                    border.width: 1
 
                     Text {
                         x: 18
@@ -674,15 +662,7 @@ Item {
                     radius: metrics.radiusInner
                     color: themePalette.base
 
-                    border.color: tx
-                                  && tx.state === PackageTransaction.Failed
-                                  ? themePalette.button
-                                  : tx
-                                    && tx.state === PackageTransaction.Cancelled
-                                    ? themePalette.button
-                                    : themePalette.button
 
-                    border.width: 1
 
                     Text {
                         x: 18

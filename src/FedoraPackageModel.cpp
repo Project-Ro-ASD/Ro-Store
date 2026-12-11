@@ -254,6 +254,18 @@ QVariantMap FedoraPackageModel::availableForAppId(const QString &appId) const
     return {};
 }
 
+QVariantMap FedoraPackageModel::appStreamDetails(const QString &packageName) const
+{
+    const auto it = m_metadataByPackage.constFind(packageName);
+    if (it == m_metadataByPackage.cend())
+        return {};
+    return {{QStringLiteral("appId"), it->appId},
+            {QStringLiteral("screenshots"), it->screenshotUrls},
+            {QStringLiteral("license"), it->license},
+            {QStringLiteral("date"), it->date},
+            {QStringLiteral("categories"), it->categories}};
+}
+
 QVariantList FedoraPackageModel::appStreamEntries() const
 {
     QVariantList rows;

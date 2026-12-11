@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QSet>
+#include <QVariantList>
 #include <QVector>
 
 struct SystemUpdateItem
@@ -80,6 +81,12 @@ public:
     Q_INVOKABLE void previewPlan();
     Q_INVOKABLE void cancelPreview();
     Q_INVOKABLE QStringList selectedNevras() const;
+    // Sunum katmanı için düz liste: [{name, version, installedVersion, architecture,
+    // repository, kernel, downloadBytes}]. Seçim durumu isSelected ile sorulur.
+    Q_INVOKABLE QVariantList items() const;
+    Q_INVOKABLE bool isSelected(const QString &name, const QString &architecture) const;
+    // QA: sahte güncelleme listesi (yalnız --qa-fake-catalog önizlemesi; hiçbir sorgu çalışmaz).
+    Q_INVOKABLE void loadQaSample();
 
 signals:
     void loadingChanged();

@@ -12,10 +12,9 @@ Rectangle {
     implicitHeight: contentColumn.implicitHeight + 24
     radius: metrics.radiusPanel
     color: palette.base
-    border.color: palette.mid
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
 
     ColumnLayout {
         id: contentColumn

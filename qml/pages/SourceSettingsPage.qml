@@ -1,16 +1,18 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import RoStore 1.0
 import "../components"
 
+// Ayarlar › Depolar: Ro-ASD durumu, diğer kaynaklar (Flatpak) ve eski depolar (RPM/dnf).
+// Ayarlar sayfasının sekmesi olarak gömülür; kendi başlığı ve geri düğmesi yoktur.
 Item {
     id: page
 
     property var sourceManager: null
     property var flatpak: null
     property var packageTransactionManager: null
-    property int selectedGroup: 0
     property string searchText: ""
     property string pendingKind: ""
     property string pendingId: ""
@@ -18,10 +20,12 @@ Item {
     property string pendingName: ""
 
     signal backRequested()
-    signal historyRequested()
 
-    SystemPalette { id: palette }
-    ThemeMetrics { id: metrics }
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+    readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
+    readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
 
     function matches(value) {
         const query = searchText.trim().toLocaleLowerCase()
@@ -63,15 +67,15 @@ Item {
 
         ColumnLayout {
             width: parent.width
-            spacing: metrics.spaceMedium
+            spacing: RoTokens.spaceMd
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: "“" + page.pendingName + "” kaynağı kapatılacak. Bu kaynaktan kurulu uygulamalar silinmez; bu kaynaktan yeni kurulum ve güncelleme alınamaz."
-                color: palette.text
             }
             RowLayout {
                 Layout.fillWidth: true
+                spacing: RoTokens.spaceMd
                 ThemedActionButton {
                     Layout.fillWidth: true
                     text: "Vazgeç"
@@ -99,41 +103,32 @@ Item {
     }
 
     ScrollView {
+        id: view
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
 
         ColumnLayout {
-            width: Math.max(0, parent.availableWidth - metrics.spaceLarge * 2)
-            x: metrics.spaceLarge
-            y: metrics.spaceLarge
-            spacing: metrics.spaceMedium
+            x: page.sideMargin
+            y: RoTokens.spaceLg
+            width: Math.max(0, view.availableWidth - page.sideMargin * 2)
+            spacing: RoTokens.spaceLg
 
             RowLayout {
                 Layout.fillWidth: true
-                ThemedIconButton {
-                    text: "Geri"
-                    themedIconName: "go-previous"
-                    Layout.preferredHeight: Math.max(40, implicitHeight)
-                    onClicked: page.backRequested()
-                }
-                Label {
+                spacing: RoTokens.spaceMd
+                Kirigami.SearchField {
                     Layout.fillWidth: true
-                    text: "Yazılım kaynakları"
-                    font.pixelSize: metrics.fontPageTitle
-                    font.bold: true
-                    color: palette.windowText
-                    elide: Text.ElideRight
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    placeholderText: "Kaynak adına veya kimliğine göre ara"
+                    Accessible.name: "Kaynak ara"
+                    text: page.searchText
+                    onTextChanged: page.searchText = text
                 }
-                ThemedIconButton {
-                    text: "İşlem geçmişi"
-                    themedIconName: "view-history"
-                    Layout.preferredHeight: Math.max(40, implicitHeight)
-                    onClicked: page.historyRequested()
-                }
-                ThemedIconButton {
+                Item { Layout.fillWidth: true }
+                Button {
+                    icon.name: "view-refresh"
                     text: "Yenile"
-                    themedIconName: "view-refresh"
                     enabled: !(page.sourceManager && page.sourceManager.rpmRepositoriesLoading)
                              && !(page.sourceManager
                                   && page.sourceManager.rpmRepositoryMutationId.length > 0)
@@ -148,208 +143,157 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: "Bu bilgisayarda yapılandırılmış RPM depolarını ve Flatpak kaynaklarını seçin. Fedora’nın temel RPM depoları korunur."
+                text: "Bu bilgisayarda yapılandırılmış kaynakları seçin. Fedora’nın temel RPM depoları korunur."
                 wrapMode: Text.WordWrap
-                color: palette.windowText
+                color: page.secondaryText
             }
 
-            TextField {
+            // Ro-ASD
+            Kirigami.Heading { level: 2; text: "Ro-ASD" }
+            Rectangle {
                 Layout.fillWidth: true
-                placeholderText: "Kaynak adına veya kimliğine göre ara"
-                text: page.searchText
-                onTextChanged: page.searchText = text
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                ThemedActionButton {
-                    Layout.fillWidth: true
-                    text: "RPM depoları"
-                    accented: page.selectedGroup === 0
-                    onClicked: page.selectedGroup = 0
-                }
-                ThemedActionButton {
-                    Layout.fillWidth: true
-                    text: "Flatpak kaynakları"
-                    accented: page.selectedGroup === 1
-                    onClicked: page.selectedGroup = 1
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: page.sourceManager && page.sourceManager.rpmRepositoriesLoading
-                text: "RPM depoları okunuyor…"
-                color: palette.windowText
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.selectedGroup === 0 && page.sourceManager
-                         && page.sourceManager.rpmRepositoriesError.length > 0
-                text: page.sourceManager ? page.sourceManager.rpmRepositoriesError : ""
-                wrapMode: Text.WordWrap
-                color: palette.text
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.selectedGroup === 0 && page.sourceManager
-                         && !page.sourceManager.rpmRepositoriesLoading
-                         && page.sourceManager.rpmRepositories.length === 0
-                         && page.sourceManager.rpmRepositoriesError.length === 0
-                text: "Bu sistemde yapılandırılmış RPM deposu bulunamadı."
-                color: palette.windowText
-            }
-
-            Repeater {
-                model: page.selectedGroup === 0 && page.sourceManager
-                       ? page.sourceManager.rpmRepositories : []
-                delegate: Rectangle {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 76 : 0
-                    visible: page.matches(modelData.name + " " + modelData.id)
-                    radius: metrics.radiusMedium
-                    color: palette.base
-                    border.color: palette.mid
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: metrics.spaceMedium
-                        spacing: metrics.spaceMedium
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.name
-                                color: palette.text
-                                font.bold: true
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.id + (modelData.protected ? " · Fedora tarafından korunuyor" : "")
-                                color: palette.text
-                                opacity: 0.72
-                                font.pixelSize: metrics.fontBodySmall
-                                elide: Text.ElideRight
+                implicitHeight: roLayout.implicitHeight + RoTokens.spaceLg * 2
+                radius: RoTokens.radiusMd
+                color: page.cardColor
+                RowLayout {
+                    id: roLayout
+                    anchors.fill: parent
+                    anchors.margins: RoTokens.spaceLg
+                    spacing: RoTokens.spaceLg
+                    Kirigami.Icon {
+                        source: "folder-cloud"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.large
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.large
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        RowLayout {
+                            spacing: RoTokens.spaceSm
+                            Label { text: "Ro-ASD kataloğu"; font.bold: true }
+                            Tag {
+                                visible: !!page.sourceManager
+                                text: page.sourceManager && page.sourceManager.roAsdReady ? "Hazır" : "Hazır değil"
+                                kind: page.sourceManager && page.sourceManager.roAsdReady ? "positive" : "warning"
                             }
                         }
                         Label {
-                            visible: page.sourceManager
-                                     && page.sourceManager.rpmRepositoryMutationId === modelData.id
-                            text: "Uygulanıyor…"
-                            color: palette.text
+                            Layout.fillWidth: true
+                            text: page.sourceManager
+                                  ? (page.sourceManager.repositoryActionError.length > 0
+                                     ? page.sourceManager.repositoryActionError
+                                     : page.sourceManager.roAsdStatusText)
+                                  : "Kaynak yöneticisi kullanılamıyor."
+                            wrapMode: Text.WordWrap
+                            color: page.secondaryText
                         }
-                        Switch {
-                            id: rpmSwitch
-                            checked: modelData.enabled
-                            enabled: !modelData.protected && page.sourceManager
-                                     && !page.sourceManager.rpmRepositoriesLoading
-                                     && !(page.packageTransactionManager
-                                          && page.packageTransactionManager.busy)
-                                     && page.sourceManager.rpmRepositoryMutationId.length === 0
-                            Accessible.name: modelData.name + " deposunu etkinleştir"
-                            onToggled: page.requestRpm(modelData, checked)
-                            Binding {
-                                target: rpmSwitch
-                                property: "checked"
-                                value: modelData.enabled
-                            }
-                        }
+                    }
+                    ThemedActionButton {
+                        visible: !!page.sourceManager && page.sourceManager.roAsdActionAvailable
+                        accented: true
+                        text: page.sourceManager && page.sourceManager.repositoryActionRunning
+                              ? "Hazırlanıyor…"
+                              : (page.sourceManager ? page.sourceManager.roAsdActionText : "")
+                        enabled: !!page.sourceManager && !page.sourceManager.repositoryActionRunning
+                        onClicked: page.sourceManager.executeRoAsdAction()
                     }
                 }
             }
 
+            // Diğer kaynaklar (Flatpak)
+            Kirigami.Heading { level: 2; text: "Diğer kaynaklar · Flatpak" }
             Label {
                 Layout.fillWidth: true
-                visible: page.selectedGroup === 1 && page.flatpak
-                         && (page.flatpak.loading || page.flatpak.sources.length === 0)
+                visible: !!page.flatpak && (page.flatpak.loading || page.flatpak.sources.length === 0)
                 text: page.flatpak && page.flatpak.loading
                       ? "Flatpak kaynakları okunuyor…"
                       : "Bu sistemde yapılandırılmış Flatpak kaynağı bulunamadı."
-                color: palette.windowText
+                color: page.secondaryText
             }
             Label {
                 Layout.fillWidth: true
-                visible: page.selectedGroup === 1 && page.flatpak
-                         && page.flatpak.remoteMutationError.length > 0
+                visible: !!page.flatpak && page.flatpak.remoteMutationError.length > 0
                 text: page.flatpak ? page.flatpak.remoteMutationError : ""
                 wrapMode: Text.WordWrap
-                color: palette.text
+                color: Kirigami.Theme.negativeTextColor
             }
-
             Repeater {
-                model: page.selectedGroup === 1 && page.flatpak ? page.flatpak.sources : []
-                delegate: Rectangle {
+                model: page.flatpak ? page.flatpak.sources : []
+                delegate: SourceRow {
                     required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 82 : 0
                     visible: page.matches(modelData.name + " " + modelData.url + " " + modelData.scope)
-                    radius: metrics.radiusMedium
-                    color: palette.base
-                    border.color: palette.mid
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: metrics.spaceMedium
-                        spacing: metrics.spaceMedium
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.name + " · " + (modelData.scope === "user" ? "Kullanıcı" : "Sistem")
-                                color: palette.text
-                                font.bold: true
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.url
-                                color: palette.text
-                                opacity: 0.72
-                                font.pixelSize: metrics.fontBodySmall
-                                elide: Text.ElideMiddle
-                            }
-                        }
-                        Label {
-                            visible: page.flatpak && page.flatpak.remoteMutationRunning
-                                     && page.flatpak.remoteMutationKey
-                                        === modelData.scope + ":" + modelData.name
-                            text: "Uygulanıyor…"
-                            color: palette.text
-                        }
-                        Switch {
-                            id: flatpakSwitch
-                            checked: modelData.enabled
-                            enabled: page.flatpak && !page.flatpak.loading && !page.flatpak.busy
-                                     && !page.flatpak.remoteMutationRunning
-                                     && !(page.packageTransactionManager
-                                          && page.packageTransactionManager.busy)
-                                     && !(modelData.scope === "system" && modelData.name === "fedora")
-                            Accessible.name: modelData.name + " Flatpak kaynağını etkinleştir"
-                            onToggled: page.requestFlatpak(modelData, checked)
-                            Binding {
-                                target: flatpakSwitch
-                                property: "checked"
-                                value: modelData.enabled
-                            }
-                        }
-                    }
+                    Layout.preferredHeight: visible ? implicitHeight : 0
+                    title: modelData.name + " · " + (modelData.scope === "user" ? "Kullanıcı" : "Sistem")
+                    detail: modelData.url
+                    elideMode: Text.ElideMiddle
+                    checked: modelData.enabled
+                    busyText: page.flatpak && page.flatpak.remoteMutationRunning
+                              && page.flatpak.remoteMutationKey === modelData.scope + ":" + modelData.name
+                              ? "Uygulanıyor…" : ""
+                    switchName: modelData.name + " Flatpak kaynağını etkinleştir"
+                    switchEnabled: page.flatpak && !page.flatpak.loading && !page.flatpak.busy
+                                   && !page.flatpak.remoteMutationRunning
+                                   && !(page.packageTransactionManager
+                                        && page.packageTransactionManager.busy)
+                                   && !(modelData.scope === "system" && modelData.name === "fedora")
+                    onToggled: function(value) { page.requestFlatpak(modelData, value) }
                 }
             }
 
+            // Eski depolar (RPM / dnf)
+            Kirigami.Heading { level: 2; text: "Eski depolar · RPM" }
             Label {
                 Layout.fillWidth: true
-                visible: (page.selectedGroup === 0 && page.sourceManager
-                          && page.sourceManager.rpmRepositoryMutationId.length > 0)
-                         || (page.selectedGroup === 1 && page.flatpak
-                             && page.flatpak.remoteMutationRunning)
-                text: "Kaynak ayarı uygulanıyor. Sistem kaynaklarındaki değişiklikler yönetici onayı ister."
-                wrapMode: Text.WordWrap
-                color: palette.windowText
+                visible: !!page.sourceManager && page.sourceManager.rpmRepositoriesLoading
+                text: "RPM depoları okunuyor…"
+                color: page.secondaryText
             }
+            Label {
+                Layout.fillWidth: true
+                visible: !!page.sourceManager && page.sourceManager.rpmRepositoriesError.length > 0
+                text: page.sourceManager ? page.sourceManager.rpmRepositoriesError : ""
+                wrapMode: Text.WordWrap
+                color: Kirigami.Theme.negativeTextColor
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: !!page.sourceManager && !page.sourceManager.rpmRepositoriesLoading
+                         && page.sourceManager.rpmRepositories.length === 0
+                         && page.sourceManager.rpmRepositoriesError.length === 0
+                text: "Bu sistemde yapılandırılmış RPM deposu bulunamadı."
+                color: page.secondaryText
+            }
+            Repeater {
+                model: page.sourceManager ? page.sourceManager.rpmRepositories : []
+                delegate: SourceRow {
+                    required property var modelData
+                    visible: page.matches(modelData.name + " " + modelData.id)
+                    Layout.preferredHeight: visible ? implicitHeight : 0
+                    title: modelData.name
+                    detail: modelData.id
+                    tagText: modelData.protected ? "Fedora tarafından korunuyor" : ""
+                    checked: modelData.enabled
+                    busyText: page.sourceManager
+                              && page.sourceManager.rpmRepositoryMutationId === modelData.id
+                              ? "Uygulanıyor…" : ""
+                    switchName: modelData.name + " deposunu etkinleştir"
+                    switchEnabled: !modelData.protected && page.sourceManager
+                                   && !page.sourceManager.rpmRepositoriesLoading
+                                   && !(page.packageTransactionManager
+                                        && page.packageTransactionManager.busy)
+                                   && page.sourceManager.rpmRepositoryMutationId.length === 0
+                    onToggled: function(value) { page.requestRpm(modelData, value) }
+                }
+            }
+
+            NoteBox {
+                Layout.fillWidth: true
+                text: (page.sourceManager && page.sourceManager.rpmRepositoryMutationId.length > 0)
+                      || (page.flatpak && page.flatpak.remoteMutationRunning)
+                      ? "Kaynak ayarı uygulanıyor. Sistem kaynaklarındaki değişiklikler yönetici onayı ister."
+                      : ""
+            }
+            Item { Layout.fillWidth: true; Layout.preferredHeight: RoTokens.spaceLg }
         }
     }
 }

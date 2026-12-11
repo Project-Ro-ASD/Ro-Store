@@ -1,30 +1,54 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import RoStore 1.0
 import "../components"
 
+// Güncellemeler: sürüm yükseltme / çevrimdışı hazırlık kartı, özet kutusu, uygulama
+// güncellemeleri, sistem paket grupları ve Flatpak durumu. Güncellemeler yalnız onayla
+// hazırlanır (DNF5 tek plan → çevrimdışı hazırlık → ayrı yeniden başlatma onayı); bu sayfa
+// akışı değiştirmez, yalnız sunar.
 Item {
     id: page
     signal backRequested()
-    readonly property int margin: Math.max(12, Math.min(36, width / 16))
+    readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
     property var updates: null
     property var packageTransactionManager: null
+    // Kurulu uygulamalar: [{name, appId, iconUrl, source, packageName}] — uygulama güncellemelerini
+    // sistem paketlerinden ayırmak ve simge göstermek için.
+    property var installedApps: []
+    property var flatpak: null
+    // Yeni Ro-ASD sürümü duyurusu (yoksa null): { name, version, current, summary }
+    property var releaseInfo: null
     SystemUpdateCache { id: updateCache; packageTransactionManager: page.packageTransactionManager }
     SystemOfflineUpgrade { id: offlineUpdate; transactionManager: page.packageTransactionManager }
     property bool showAdvancedTools: false
+
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+    readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
+
     Connections {
         target: updates
         function onSelectionChanged() {
             offlineUpdate.invalidateIfSelectionChanged(updates.selectedNevras())
+            page.selectionRevision++
         }
         function onUpdatesChanged() {
             offlineUpdate.invalidateIfSelectionChanged(updates.selectedNevras())
+            page.itemsRevision++
         }
+        // Kurulu sürümler sonradan gelir (rpm -qa); liste yeniden okunur.
+        function onDataChanged() { page.itemsRevision++ }
     }
+    // Sayfa verisi değişince yeniden hesaplanan özellikler için sayaçlar.
+    property int itemsRevision: 0
+    property int selectionRevision: 0
 
     function formatCacheBytes(bytes) {
         if (bytes < 1048576)
@@ -32,6 +56,77 @@ Item {
         if (bytes < 1073741824)
             return (bytes / 1048576).toFixed(1) + " MB"
         return (bytes / 1073741824).toFixed(2) + " GB"
+    }
+
+    // Sistem paket grupları (paket adı regex'leri). Çekirdek ve sürücüler yeniden başlatma ister.
+    readonly property var groupDefs: [
+        { key: "cekirdek", title: "Çekirdek", detail: "Linux çekirdeği ve modülleri", re: /^kernel/, restart: true, icon: "cpu" },
+        { key: "surucu", title: "Sürücüler", detail: "NVIDIA ve donanım sürücüleri", re: /nvidia|akmod|kmod|firmware|hwdata/, restart: true, icon: "video-card" },
+        { key: "masaustu", title: "Masaüstü", detail: "GNOME, GTK ve Hyprland bileşenleri", re: /^(gnome|gtk|hypr|mutter|kmscon|gdm|nautilus|xdg)/, icon: "preferences-desktop" },
+        { key: "yazdirma", title: "Yazdırma ve tarama", detail: "CUPS, HPLIP, Ghostscript", re: /cups|hplip|gutenprint|ghostscript|libgs|libppd|sane|ipptool/, icon: "printer" },
+        { key: "ofis", title: "Ofis", detail: "LibreOffice bileşenleri", re: /libreoffice|autocorr/, icon: "x-office-document" },
+        { key: "ag", title: "Ağ ve güvenlik", detail: "curl, Samba, uzak masaüstü, anahtarlar", re: /curl|smb|samba|ldb|freerdp|gpg|nss|openssl|krb|tls/, icon: "security-high" },
+        { key: "diger", title: "Diğer sistem paketleri", detail: "Kitaplıklar ve araçlar", re: /./, icon: "package" }
+    ]
+
+    // Güncelleme listesi: kurulu bir uygulamaya ait paketler "uygulamalar", kalanlar gruplara düşer.
+    readonly property var split: {
+        const rev = page.itemsRevision
+        const rows = updates ? updates.items() : []
+        const byPackage = {}
+        for (let i = 0; i < installedApps.length; ++i)
+            if (installedApps[i].source === "rpm" && installedApps[i].packageName)
+                byPackage[installedApps[i].packageName] = installedApps[i]
+        const apps = []
+        const groups = {}
+        for (let i = 0; i < rows.length; ++i) {
+            const u = rows[i]
+            const app = byPackage[u.name]
+            if (app) {
+                apps.push({ u: u, app: app })
+                continue
+            }
+            for (let g = 0; g < groupDefs.length; ++g) {
+                if (groupDefs[g].re.test(u.name)) {
+                    (groups[groupDefs[g].key] = groups[groupDefs[g].key] || []).push(u)
+                    break
+                }
+            }
+        }
+        const list = []
+        for (let g = 0; g < groupDefs.length; ++g)
+            if (groups[groupDefs[g].key])
+                list.push({ def: groupDefs[g], rows: groups[groupDefs[g].key] })
+        return { apps: apps, groups: list }
+    }
+    readonly property int appUpdateCount: split.apps.length
+    readonly property int systemUpdateCount: (updates ? updates.updateCount : 0) - appUpdateCount
+    readonly property bool needsRestart: {
+        for (let i = 0; i < split.groups.length; ++i)
+            if (split.groups[i].def.restart)
+                return true
+        return false
+    }
+    readonly property int pendingCount: updates ? updates.updateCount : 0
+    // Plan oluşturma koşulları (eski "Güncelleme planını oluştur" düğmesiyle aynı).
+    readonly property bool canPlan: !offlineUpdate.busy && !offlineUpdate.outcomeUnknown
+                                    && !offlineUpdate.offlineReady && !updateCache.downloading
+                                    && !updates.loading && !updates.previewRunning
+                                    && updateCache.transactionAvailable
+
+    // Seçimi verilen paketlere ayarlayıp tek DNF5 planı ister. Plan onay istemeden
+    // hiçbir şey indirilmez ya da kurulmaz.
+    function planFor(packages) {
+        updates.clearSelection()
+        for (let i = 0; i < packages.length; ++i)
+            updates.setSelected(packages[i].name, packages[i].architecture, true)
+        pageScroll.contentY = 0
+        offlineUpdate.resolve(updates.selectedNevras())
+    }
+    function planAll() {
+        updates.selectAll()
+        pageScroll.contentY = 0
+        offlineUpdate.resolve(updates.selectedNevras())
     }
 
     Dialog {
@@ -169,14 +264,13 @@ Item {
             updates.refresh()
     }
 
-    // The page itself scrolls independently of the packages ListView and
-    // the plan's text ScrollView, so controls remain reachable on short windows.
+    // Tek bir güncelleme satırı gövdesi için ortak parçalar.
     Flickable {
         id: pageScroll
         anchors.fill: parent
         clip: true
         contentWidth: width
-        contentHeight: pageContent.implicitHeight + page.margin * 2
+        contentHeight: pageContent.implicitHeight + RoTokens.spaceLg * 2
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {
@@ -185,291 +279,669 @@ Item {
 
         ColumnLayout {
             id: pageContent
-            x: page.margin
-            y: page.margin
-            width: Math.max(0, pageScroll.width - page.margin * 2 - 12)
-            spacing: metrics.spaceMedium
+            x: page.sideMargin
+            y: RoTokens.spaceLg
+            width: Math.max(0, pageScroll.width - page.sideMargin * 2)
+            spacing: RoTokens.spaceXl
 
-        RowLayout {
-            Layout.fillWidth: true
-            ThemedIconButton {
-                text: "Geri"
-                themedIconName: "go-previous"
-                Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                Layout.preferredWidth: Math.min(Math.max(70, implicitWidth + 12), Math.max(65, pageContent.width * 0.21))
-                font.pixelSize: metrics.fontBody
-                onClicked: page.backRequested()
-            }
-            Label {
-                text: pageContent.width < 530 ? "Güncellemeler" : "Sistem Güncellemeleri"
-                Accessible.name: "Sistem Güncellemeleri"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                color: palette.windowText
-                font.family: metrics.systemFont.family
-                font.pixelSize: pageContent.width < 530 ? metrics.fontTitle : metrics.fontPageTitle
-                font.bold: true
-            }
-            ThemedIconButton {
-                text: pageContent.width < 530 ? "Denetle" : "Yeniden denetle"
-                Accessible.name: "Yeniden denetle"
-                themedIconName: "view-refresh"
-                Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                Layout.preferredWidth: Math.min(Math.max(110, implicitWidth + 12), Math.max(95, pageContent.width * 0.32))
-                font.pixelSize: metrics.fontBody
-                enabled: !updates.loading
-                onClicked: updates.refresh()
-            }
-        }
-
-        Label {
-            text: "Fedora için kullanılabilir güncellemeleri buradan kontrol edebilir, paketleri seçip güncelleme planını inceleyebilirsiniz. Güncellemeler yalnızca onayınızla hazırlanır ve ayrı bir yeniden başlatma onayından sonra uygulanır."
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            font.family: metrics.systemFont.family
-            font.pixelSize: metrics.fontBody
-            color: palette.text
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: updates.loading ? "Sistem güncellemeleri denetleniyor..."
-                  : updates.checked ? updates.updateCount + " RPM güncelleme adayı"
-                  : "Henüz güncelleme denetlenmedi."
-            font.family: metrics.systemFont.family
-            font.pixelSize: metrics.fontTitle
-            font.bold: true
-            color: palette.windowText
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: updates.checked
-            text: "Son başarılı kontrol: " + Qt.formatDateTime(updates.lastChecked, "dd.MM.yyyy HH:mm")
-            color: palette.text
-            font.pixelSize: metrics.fontSmall
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: updates.hasKernelUpdates
-            text: "Kernel güncellemesi adayı bulundu. Kurulumdan sonra yeniden başlatma gerekebilir. Yeniden başlatma gereksinimi bu aşamada otomatik hesaplanmıyor."
-            wrapMode: Text.WordWrap
-            color: palette.text
-            font.pixelSize: metrics.fontBody
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: updates.error.length > 0
-            text: updates.error
-            wrapMode: Text.WordWrap
-            color: palette.text
-            font.pixelSize: metrics.fontBody
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: metrics.spaceCompact
-            ThemedActionButton {
-                wrapButtonText: true
-                text: "Tümünü seç"
-                Layout.preferredWidth: Math.min(Math.max(104, implicitWidth + 12), Math.max(80, pageContent.width * 0.42))
-                Layout.minimumWidth: 0
-                Layout.preferredHeight: Math.max(34, metrics.fontPx(34))
-                enabled: !updates.loading && updates.updateCount > 0
-                onClicked: updates.selectAll()
-            }
-            ThemedActionButton {
-                wrapButtonText: true
-                text: "Seçimi kaldır"
-                Layout.preferredWidth: Math.min(Math.max(112, implicitWidth + 12), Math.max(90, pageContent.width * 0.42))
-                Layout.minimumWidth: 0
-                Layout.preferredHeight: Math.max(34, metrics.fontPx(34))
-                enabled: !updates.loading && updates.selectedCount > 0
-                onClicked: updates.clearSelection()
-            }
-            Item { Layout.fillWidth: true }
-            ThemedActionButton {
-                wrapButtonText: false
-                text: page.showAdvancedTools ? "Gizle" : "Gelişmiş"
-                Accessible.name: page.showAdvancedTools
-                    ? "Gelişmiş seçenekleri gizle" : "Gelişmiş seçenekleri göster"
-                ToolTip.visible: hovered
-                ToolTip.text: Accessible.name
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: Math.max(76, metrics.fontPx(76))
-                Layout.preferredHeight: Math.max(34, metrics.fontPx(34))
-                font.pixelSize: metrics.fontSmall
-                onClicked: page.showAdvancedTools = !page.showAdvancedTools
-            }
-        }
-
-        // Compact buttons: selection actions next to each other,
-        // dependency preview on the far right. Preserve readable text
-        // on narrow windows by placing the preview on a second row.
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: metrics.spaceCompact
-
-            Label {
-                Layout.fillWidth: true
-                text: updates.selectedCount + " paket seçili"
-                      + (updates.selectedKernelCount > 0
-                         ? " · " + updates.selectedKernelCount + " kernel paketi" : "")
-                color: palette.text
-                font.family: metrics.systemFont.family
-                font.pixelSize: metrics.fontSmall
-                wrapMode: Text.WordWrap
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: updates.selectedCount > 0
-                text: "Seçili paketlerin tahmini indirme boyutu: "
-                      + page.formatCacheBytes(updates.selectedDownloadBytes)
-                      + (updates.selectedUnknownSizes > 0
-                          ? " · " + updates.selectedUnknownSizes
-                            + " paket boyutu bilinmiyor; gerçek DNF5 işlem toplamı farklı olabilir."
-                          : " · Bağımlılıkların indirme boyutu dahil değildir.")
-                color: palette.text
-                font.pixelSize: metrics.fontSmall
-                wrapMode: Text.WordWrap
-            }
-
+            // Başlık
             RowLayout {
-                id: wideActions
-                visible: page.showAdvancedTools && pageContent.width >= Math.max(515, metrics.fontPx(515))
                 Layout.fillWidth: true
-                spacing: metrics.spaceCompact
-
-                Item { Layout.fillWidth: true }
-
-                ThemedActionButton {
-                wrapButtonText: true
-                    text: "Tümünü seç"
-                    Layout.preferredWidth: Math.min(Math.max(112, implicitWidth + 16), Math.max(80, pageContent.width * 0.22))
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                    font.pixelSize: metrics.fontSmall
-                    enabled: !updates.loading && updates.updateCount > 0
-                    onClicked: updates.selectAll()
+                spacing: RoTokens.spaceMd
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Kirigami.Heading {
+                        level: 1
+                        text: "Güncellemeler"
+                        font.bold: true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: updates.loading ? "Sistem güncellemeleri denetleniyor..."
+                              : updates.checked
+                                ? "Son denetim: " + Qt.formatDateTime(updates.lastChecked, "HH:mm") + " · dnf ve Flatpak"
+                                : "Henüz güncelleme denetlenmedi."
+                        color: page.secondaryText
+                        wrapMode: Text.WordWrap
+                    }
                 }
-
-                ThemedActionButton {
-                wrapButtonText: true
-                    text: "Seçimi temizle"
-                    Layout.preferredWidth: Math.min(Math.max(134, implicitWidth + 16), Math.max(95, pageContent.width * 0.26))
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                    font.pixelSize: metrics.fontSmall
-                    enabled: !updates.loading && updates.selectedCount > 0
-                    onClicked: updates.clearSelection()
+                Button {
+                    icon.name: "view-refresh"
+                    text: pageContent.width < 530 ? "Denetle" : "Yeniden denetle"
+                    Accessible.name: "Yeniden denetle"
+                    enabled: !updates.loading
+                    onClicked: updates.refresh()
                 }
+                Button {
+                    flat: true
+                    text: page.showAdvancedTools ? "Gelişmiş araçları gizle" : "Gelişmiş"
+                    Accessible.name: page.showAdvancedTools
+                        ? "Gelişmiş seçenekleri gizle" : "Gelişmiş seçenekleri göster"
+                    onClicked: page.showAdvancedTools = !page.showAdvancedTools
+                }
+            }
 
-                Item { Layout.preferredWidth: metrics.spaceMedium }
+            NoteBox {
+                Layout.fillWidth: true
+                warning: true
+                iconName: "dialog-warning"
+                text: updates.error
+            }
 
-                ThemedActionButton {
-                wrapButtonText: true
-                    text: updates.previewRunning
-                          ? "Plan sorgusunu iptal et" : "Seçilenlerin planını incele"
-                    Layout.preferredWidth: Math.min(Math.max(214, implicitWidth + 16), Math.max(150, pageContent.width * 0.42))
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                    font.pixelSize: metrics.fontSmall
-                    enabled: updates.previewRunning
-                             || (!updates.loading && updates.selectedCount > 0)
-                    onClicked: {
-                        if (updates.previewRunning) {
-                            updates.cancelPreview()
-                        } else {
-                            previewFrame.collapsed = false
-                            updates.previewPlan()
+            // Sürüm yükseltme / çevrimdışı hazırlık kartı: SystemOfflineUpgrade durumuna bağlıdır.
+            CardFrame {
+                id: stageCard
+                Layout.fillWidth: true
+                readonly property bool active: offlineUpdate.busy || offlineUpdate.ready
+                                               || offlineUpdate.offlineReady || offlineUpdate.preparing
+                                               || offlineUpdate.outcomeUnknown
+                                               || offlineUpdate.message.length > 0
+                visible: active
+                padding: RoTokens.spaceLg
+                radius: RoTokens.radiusLg
+
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: RoTokens.spaceLg
+
+                    Item {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                        Layout.preferredHeight: Layout.preferredWidth
+                        Layout.alignment: Qt.AlignTop
+                        ProgressRing {
+                            anchors.fill: parent
+                            value: offlineUpdate.offlineReady ? 1
+                                   : offlineUpdate.preparing ? offlineUpdate.progressPercent / 100
+                                   : offlineUpdate.ready ? 1 : 0
+                            indeterminate: offlineUpdate.busy && !offlineUpdate.preparing
+                                           && !offlineUpdate.ready && !offlineUpdate.offlineReady
+                            lineWidth: 6
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            text: offlineUpdate.preparing ? offlineUpdate.progressPercent + "%"
+                                  : offlineUpdate.offlineReady ? "✓" : ""
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
                         }
                     }
-                }
-            }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                visible: page.showAdvancedTools && !wideActions.visible
-                spacing: metrics.spaceCompact
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: RoTokens.spaceSm
+                        Label {
+                            text: "SİSTEM GÜNCELLEMESİ"
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.highlightColor
+                        }
+                        Kirigami.Heading {
+                            level: 3
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: offlineUpdate.outcomeUnknown ? "Önceki işlemin sonucu kesinleşmedi"
+                                  : offlineUpdate.offlineReady ? "Yeniden başlatmaya hazır"
+                                  : offlineUpdate.preparing ? "Güncelleme dosyaları indiriliyor"
+                                  : offlineUpdate.ready ? "Güncelleme planı hazır"
+                                  : "Güncelleme planı hazırlanıyor"
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: offlineUpdate.message.length > 0
+                            text: offlineUpdate.message
+                            wrapMode: Text.WordWrap
+                            color: page.secondaryText
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: offlineUpdate.preparing
+                            text: "DNF5 indirilen veri: " + page.formatCacheBytes(offlineUpdate.downloadedBytes)
+                                  + " / tahmini " + page.formatCacheBytes(offlineUpdate.planBytes)
+                                  + " (%" + offlineUpdate.progressPercent + "). "
+                                  + "Gerçek aktarılan miktar DNF5'in bildirdiği değerlere dayanır."
+                            wrapMode: Text.WordWrap
+                            color: page.secondaryText
+                            font: Kirigami.Theme.smallFont
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: offlineUpdate.offlineReady
+                            text: "Çevrimdışı hazırlama kaydı oluşturuldu. Şimdi kurulum yapılmadı. "
+                                  + "Yeniden başlatma, geçmiş ve kurtarma kontrolü ayrı onay gerektirir; "
+                                  + "DNF5 durumunu doğrulamadan bir kez daha hazırlama başlatmayın. "
+                                  + "Hazırlanan işlemi ayrıca başlatmak isterseniz terminalde "
+                                  + "sudo dnf5 offline reboot komutu kullanılır. "
+                                  + "Bu komut bilgisayarı yeniden başlatıp güncelleme işlemini uygulamaya başlayabilir; "
+                                  + "kullanmadan önce çalışmalarınızı kaydedin."
+                            wrapMode: Text.WordWrap
+                            font: Kirigami.Theme.smallFont
+                        }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: metrics.spaceCompact
+                        // Eylemler (eski akışla aynı koşullar ve onaylar)
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: RoTokens.spaceSm
+                            ThemedActionButton {
+                                visible: offlineUpdate.ready || offlineUpdate.preparing
+                                accented: true
+                                text: "Güncelleme dosyalarını hazırla"
+                                enabled: offlineUpdate.ready && !offlineUpdate.preparing
+                                         && !offlineUpdate.checkingPreparation && !offlineUpdate.unsafePlan
+                                onClicked: offlinePrepareConfirmation.open()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.ready && !offlineUpdate.preparing
+                                text: "Planı iptal et"
+                                onClicked: offlineUpdate.abandonPlan()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.preparing
+                                text: "İptal iste"
+                                onClicked: offlineUpdate.requestCancellation()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.offlineReady
+                                accented: true
+                                text: offlineUpdate.rebootRequestRunning
+                                      ? "Yeniden başlatma isteği yürütülüyor..."
+                                      : "Yeniden başlat ve güncellemeleri uygula"
+                                enabled: offlineUpdate.offlineReady
+                                         && !offlineUpdate.rebootRequestRunning
+                                         && !offlineUpdate.outcomeUnknown
+                                         && !offlineUpdate.clearingPrepared
+                                onClicked: offlineRebootConfirmation.open()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.offlineReady
+                                text: offlineUpdate.clearingPrepared
+                                      ? "Çevrimdışı hazırlık temizleniyor..."
+                                      : "Hazırlanmış güncellemeyi iptal et"
+                                enabled: !offlineUpdate.clearingPrepared
+                                         && !offlineUpdate.rebootRequestRunning
+                                         && !offlineUpdate.outcomeUnknown
+                                onClicked: discardOfflineConfirmation.open()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.outcomeUnknown
+                                text: "Kurtarma durumunu denetle"
+                                onClicked: offlineUpdate.recheckRecovery()
+                            }
+                            ThemedActionButton {
+                                visible: offlineUpdate.outcomeUnknown
+                                text: "Kaydı onayla ve kilidi kaldır"
+                                enabled: offlineUpdate.recoveryVerified
+                                onClicked: recoveryConfirm.open()
+                            }
+                        }
 
-                    Item { Layout.fillWidth: true }
-
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Tümünü seç"
-                        Layout.preferredWidth: Math.min(Math.max(112, implicitWidth + 16), Math.max(80, pageContent.width * 0.43))
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: !updates.loading && updates.updateCount > 0
-                        onClicked: updates.selectAll()
-                    }
-
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Seçimi temizle"
-                        Layout.preferredWidth: Math.min(Math.max(134, implicitWidth + 16), Math.max(95, pageContent.width * 0.43))
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: !updates.loading && updates.selectedCount > 0
-                        onClicked: updates.clearSelection()
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: updates.previewRunning
-                              ? "Plan sorgusunu iptal et" : "Seçilenlerin planını incele"
-                        Layout.preferredWidth: Math.min(Math.max(214, implicitWidth + 16), Math.max(145, pageContent.width * 0.8))
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: updates.previewRunning
-                                 || (!updates.loading && updates.selectedCount > 0)
-                        onClicked: {
-                            if (updates.previewRunning) {
-                                updates.cancelPreview()
-                            } else {
-                                previewFrame.collapsed = false
-                                updates.previewPlan()
+                        // Plan ayrıntıları
+                        Button {
+                            visible: offlineUpdate.ready || offlineUpdate.preparing || offlineUpdate.offlineReady
+                            flat: true
+                            icon.name: planView.visible ? "arrow-down" : "arrow-right"
+                            text: planView.visible ? "Plan ayrıntılarını gizle" : "Plan ayrıntılarını göster ("
+                                                     + offlineUpdate.planCount + " işlem)"
+                            onClicked: planView.visible = !planView.visible
+                        }
+                        ScrollView {
+                            id: planView
+                            visible: false
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                            TextArea {
+                                text: offlineUpdate.planText
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.NoWrap
+                                font: Kirigami.Theme.fixedWidthFont
                             }
                         }
                     }
                 }
             }
 
-            Label {
+            // Ro-ASD sürüm duyurusu: çevrimdışı hazırlık sürmüyorsa görünür.
+            ReleaseAnnouncement {
                 Layout.fillWidth: true
-                visible: page.showAdvancedTools && updates.previewRunning
-                text: "DNF5 bağımlılık planı hazırlanıyor..."
-                color: palette.text
-                font.family: metrics.systemFont.family
-                font.pixelSize: metrics.fontSmall
-                wrapMode: Text.WordWrap
+                visible: hasInfo && !dismissed && !stageCard.active
+                releaseInfo: page.releaseInfo
+                onDetailsRequested: pageScroll.contentY = 0
             }
-        }
 
-        Label {
-            visible: page.showAdvancedTools && updates.previewError.length > 0
-            Layout.fillWidth: true
-            text: updates.previewError
-            color: palette.text
-            font.pixelSize: metrics.fontBody
-            wrapMode: Text.WordWrap
-        }
+            // Özet kutusu
+            CardFrame {
+                Layout.fillWidth: true
+                padding: RoTokens.spaceLg
+                visible: updates.checked && !updates.loading
+                implicitHeight: summaryLayout.implicitHeight + RoTokens.spaceLg * 2
 
-        Frame {
+                RowLayout {
+                    id: summaryLayout
+                    anchors.fill: parent
+                    spacing: RoTokens.spaceLg
+
+                    Rectangle {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3.2
+                        Layout.preferredHeight: Layout.preferredWidth
+                        radius: width / 2
+                        color: Kirigami.ColorUtils.linearInterpolation(
+                            Kirigami.Theme.backgroundColor,
+                            page.pendingCount > 0 ? Kirigami.Theme.highlightColor
+                                                  : Kirigami.Theme.positiveTextColor, 0.16)
+                        Label {
+                            anchors.centerIn: parent
+                            visible: page.pendingCount > 0
+                            text: page.pendingCount
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
+                        }
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            visible: page.pendingCount === 0
+                            width: Kirigami.Units.iconSizes.medium
+                            height: width
+                            source: "emblem-ok-symbolic"
+                            isMask: true
+                            color: Kirigami.Theme.positiveTextColor
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Label {
+                            text: page.pendingCount > 0 ? page.pendingCount + " güncelleme hazır" : "Sistem güncel"
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: page.secondaryText
+                            text: page.pendingCount > 0
+                                  ? page.appUpdateCount + " uygulama · " + page.systemUpdateCount + " sistem paketi"
+                                    + (page.needsRestart ? " · yeniden başlatma gerekir" : "")
+                                  : "Etkin depolarda kurulu RPM paketleri için güncelleme adayı bulunamadı."
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: page.pendingCount > 0
+                            wrapMode: Text.WordWrap
+                            color: page.secondaryText
+                            font: Kirigami.Theme.smallFont
+                            text: {
+                                const rev = page.selectionRevision
+                                return updates.selectedCount + " paket seçili"
+                                    + (updates.selectedCount > 0
+                                       ? " · tahmini indirme " + page.formatCacheBytes(updates.selectedDownloadBytes)
+                                         + (updates.selectedUnknownSizes > 0 ? " (bazı boyutlar bilinmiyor)" : "")
+                                       : "")
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        visible: page.pendingCount > 0
+                        spacing: RoTokens.spaceXs
+                        ThemedActionButton {
+                            accented: true
+                            text: "Tümünü güncelle"
+                            Layout.minimumWidth: Kirigami.Units.gridUnit * 9
+                            Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
+                            enabled: page.canPlan && page.pendingCount > 0
+                            onClicked: page.planAll()
+                        }
+                        ThemedActionButton {
+                            visible: updates.selectedCount > 0 && updates.selectedCount < page.pendingCount
+                            text: "Seçilenleri güncelle (" + updates.selectedCount + ")"
+                            Layout.fillWidth: true
+                            enabled: page.canPlan
+                            onClicked: { pageScroll.contentY = 0; offlineUpdate.resolve(updates.selectedNevras()) }
+                        }
+                        Button {
+                            visible: updates.selectedCount > 0
+                            flat: true
+                            text: "Seçimi temizle"
+                            Layout.fillWidth: true
+                            onClicked: updates.clearSelection()
+                        }
+                    }
+                }
+            }
+
+            // Uygulamalar
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: page.appUpdateCount > 0
+                spacing: RoTokens.spaceMd
+                RowLayout {
+                    spacing: RoTokens.spaceSm
+                    Kirigami.Heading { level: 2; text: "Uygulamalar" }
+                    Label { text: page.appUpdateCount; color: page.secondaryText }
+                }
+                Repeater {
+                    model: page.split.apps
+                    delegate: Rectangle {
+                        id: appRow
+                        required property var modelData
+                        readonly property bool selected: {
+                            const rev = page.selectionRevision
+                            return updates.isSelected(modelData.u.name, modelData.u.architecture)
+                        }
+                        Layout.fillWidth: true
+                        implicitHeight: appLayout.implicitHeight + RoTokens.spaceMd * 2
+                        radius: RoTokens.radiusMd
+                        color: page.cardColor
+                        RowLayout {
+                            id: appLayout
+                            anchors.fill: parent
+                            anchors.margins: RoTokens.spaceMd
+                            spacing: RoTokens.spaceMd
+                            CheckBox {
+                                checked: appRow.selected
+                                onToggled: updates.setSelected(appRow.modelData.u.name,
+                                                               appRow.modelData.u.architecture, checked)
+                                Accessible.name: appRow.modelData.app.name + " güncellemesini seç"
+                            }
+                            AppIconFrame {
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.large
+                                Layout.preferredHeight: Layout.preferredWidth
+                                round: false
+                                iconUrl: appRow.modelData.app.iconUrl
+                                appName: appRow.modelData.app.name
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: appRow.modelData.app.name
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (appRow.modelData.u.installedVersion.length > 0
+                                           ? appRow.modelData.u.installedVersion : "?")
+                                          + "  →  " + appRow.modelData.u.version
+                                    font: Kirigami.Theme.smallFont
+                                    color: page.secondaryText
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            Label {
+                                visible: pageContent.width > 560
+                                text: appRow.modelData.u.repository
+                                font: Kirigami.Theme.smallFont
+                                color: page.secondaryText
+                            }
+                            ThemedActionButton {
+                                text: "Güncelle"
+                                enabled: page.canPlan
+                                onClicked: page.planFor([appRow.modelData.u])
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sistem güncellemeleri
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: page.split.groups.length > 0
+                spacing: RoTokens.spaceMd
+                Kirigami.Heading { level: 2; text: "Sistem güncellemeleri" }
+                Repeater {
+                    model: page.split.groups
+                    delegate: Rectangle {
+                        id: group
+                        required property var modelData
+                        property bool expanded: false
+                        Layout.fillWidth: true
+                        implicitHeight: groupColumn.implicitHeight
+                        radius: RoTokens.radiusMd
+                        color: page.cardColor
+                        clip: true
+
+                        ColumnLayout {
+                            id: groupColumn
+                            width: parent.width
+                            spacing: 0
+
+                            AbstractButton {
+                                id: groupHeader
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(Kirigami.Units.gridUnit * 3.4, headerRow.implicitHeight + RoTokens.spaceMd * 2)
+                                hoverEnabled: true
+                                Accessible.name: group.modelData.def.title + ", " + group.modelData.rows.length + " paket"
+                                onClicked: group.expanded = !group.expanded
+                                background: Rectangle {
+                                    color: Kirigami.ColorUtils.linearInterpolation(
+                                        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
+                                        groupHeader.down ? RoTokens.opacityMixPressed
+                                                         : (groupHeader.hovered ? RoTokens.opacityHover : 0))
+                                    opacity: groupHeader.hovered || groupHeader.down ? 1 : 0
+                                }
+                                contentItem: RowLayout {
+                                    id: headerRow
+                                    spacing: RoTokens.spaceMd
+                                    Rectangle {
+                                        Layout.leftMargin: RoTokens.spaceLg
+                                        Layout.preferredWidth: Kirigami.Units.gridUnit * 2.2
+                                        Layout.preferredHeight: Layout.preferredWidth
+                                        radius: RoTokens.radiusSm
+                                        color: Kirigami.ColorUtils.linearInterpolation(
+                                            Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.16)
+                                        Kirigami.Icon {
+                                            anchors.centerIn: parent
+                                            width: Kirigami.Units.iconSizes.smallMedium
+                                            height: width
+                                            source: group.modelData.def.icon
+                                            fallback: "package"
+                                            isMask: true
+                                            color: Kirigami.Theme.highlightColor
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 0
+                                        Label {
+                                            text: group.modelData.def.title
+                                            font.bold: true
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                        Label {
+                                            text: group.modelData.def.detail
+                                            font: Kirigami.Theme.smallFont
+                                            color: page.secondaryText
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    Tag {
+                                        visible: !!group.modelData.def.restart
+                                        text: "Yeniden başlatma"
+                                        kind: "warning"
+                                    }
+                                    Tag { text: group.modelData.rows.length + " paket" }
+                                    Kirigami.Icon {
+                                        Layout.rightMargin: RoTokens.spaceLg
+                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                        Layout.preferredHeight: Layout.preferredWidth
+                                        source: group.expanded ? "arrow-down" : "arrow-right"
+                                        isMask: true
+                                        color: page.secondaryText
+                                    }
+                                }
+                            }
+
+                            Repeater {
+                                model: group.expanded ? group.modelData.rows : []
+                                delegate: RowLayout {
+                                    id: pkgRow
+                                    required property var modelData
+                                    readonly property bool selected: {
+                                        const rev = page.selectionRevision
+                                        return updates.isSelected(modelData.name, modelData.architecture)
+                                    }
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: RoTokens.spaceMd
+                                    Layout.rightMargin: RoTokens.spaceLg
+                                    spacing: RoTokens.spaceMd
+                                    CheckBox {
+                                        checked: pkgRow.selected
+                                        onToggled: updates.setSelected(pkgRow.modelData.name,
+                                                                       pkgRow.modelData.architecture, checked)
+                                        Accessible.name: pkgRow.modelData.name + " güncellemesini seç"
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: pkgRow.modelData.name + "." + pkgRow.modelData.architecture
+                                        font: Kirigami.Theme.fixedWidthFont
+                                        elide: Text.ElideRight
+                                    }
+                                    Label {
+                                        text: (pkgRow.modelData.installedVersion.length > 0
+                                               ? pkgRow.modelData.installedVersion : "?")
+                                              + "  →  " + pkgRow.modelData.version
+                                        font: Kirigami.Theme.smallFont
+                                        color: page.secondaryText
+                                        visible: pageContent.width > 640
+                                    }
+                                    Label {
+                                        text: pkgRow.modelData.repository
+                                        font: Kirigami.Theme.smallFont
+                                        color: page.secondaryText
+                                        visible: pageContent.width > 820
+                                    }
+                                }
+                            }
+                            Item { Layout.preferredHeight: group.expanded ? RoTokens.spaceSm : 0 }
+                        }
+                    }
+                }
+            }
+
+            // Flatpak
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: RoTokens.spaceMd
+                Kirigami.Heading { level: 2; text: "Flatpak" }
+                CardFrame {
+                    Layout.fillWidth: true
+                    padding: RoTokens.spaceMd
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: RoTokens.spaceMd
+                        Tag { text: "FP"; kind: "accent" }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Label {
+                                Layout.fillWidth: true
+                                font.bold: true
+                                wrapMode: Text.WordWrap
+                                text: !page.flatpak || !page.flatpak.available
+                                      ? "Flatpak bu sistemde kullanılamıyor"
+                                      : page.flatpak.updates.length === 0
+                                        ? "Flatpak uygulamaları güncel"
+                                        : page.flatpak.updates.length + " Flatpak uygulamasının güncellemesi var"
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                color: page.secondaryText
+                                font: Kirigami.Theme.smallFont
+                                text: !page.flatpak || !page.flatpak.available ? ""
+                                      : page.flatpak.updates.length === 0
+                                        ? "Kurulu Flatpak uygulamaları için bekleyen güncelleme bildirilmedi."
+                                        : "Flatpak güncellemeleri bu sürümde yalnız gösterilir; uygulama içinden uygulanmaz."
+                            }
+                        }
+                    }
+                }
+                Repeater {
+                    model: page.flatpak && page.flatpak.available ? page.flatpak.updates : []
+                    delegate: Rectangle {
+                        id: fpRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: fpLayout.implicitHeight + RoTokens.spaceMd * 2
+                        radius: RoTokens.radiusMd
+                        color: page.cardColor
+                        RowLayout {
+                            id: fpLayout
+                            anchors.fill: parent
+                            anchors.margins: RoTokens.spaceMd
+                            spacing: RoTokens.spaceMd
+                            Label {
+                                Layout.fillWidth: true
+                                text: fpRow.modelData.name || fpRow.modelData.id
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                text: (fpRow.modelData.version || "") + (fpRow.modelData.origin ? " · " + fpRow.modelData.origin : "")
+                                font: Kirigami.Theme.smallFont
+                                color: page.secondaryText
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gelişmiş araçlar (eski sayfadaki plan önizleme, RPM indirme testi, çevrimdışı durum)
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: page.showAdvancedTools
+                spacing: RoTokens.spaceMd
+
+                Kirigami.Heading { level: 2; text: "Gelişmiş araçlar" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: RoTokens.spaceSm
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: RoTokens.spaceSm
+                        ThemedActionButton {
+                            text: "Tümünü seç"
+                            enabled: !updates.loading && updates.updateCount > 0
+                            onClicked: updates.selectAll()
+                        }
+                        ThemedActionButton {
+                            text: "Seçimi temizle"
+                            enabled: !updates.loading && updates.selectedCount > 0
+                            onClicked: updates.clearSelection()
+                        }
+                        ThemedActionButton {
+                            text: updates.previewRunning ? "Plan sorgusunu iptal et" : "Seçilenlerin planını incele"
+                            enabled: updates.previewRunning
+                                     || (!updates.loading && updates.selectedCount > 0)
+                            onClicked: {
+                                if (updates.previewRunning) {
+                                    updates.cancelPreview()
+                                } else {
+                                    previewFrame.collapsed = false
+                                    updates.previewPlan()
+                                }
+                            }
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: updates.previewRunning
+                    text: "DNF5 bağımlılık planı hazırlanıyor..."
+                    color: page.secondaryText
+                    wrapMode: Text.WordWrap
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: updates.previewError.length > 0
+                    text: updates.previewError
+                    wrapMode: Text.WordWrap
+                    color: Kirigami.Theme.negativeTextColor
+                }
+        CardFrame {
             id: previewFrame
             visible: page.showAdvancedTools && updates.previewText.length > 0
             property bool collapsed: false
@@ -528,194 +1000,7 @@ Item {
             }
         }
 
-        Frame {
-            Layout.fillWidth: true
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: metrics.spaceCompact
-                Label {
-                    Layout.fillWidth: true
-                    text: "Güncellemeleri hazırla"
-                    font.family: metrics.systemFont.family
-                    font.pixelSize: metrics.fontBody
-                    font.bold: true
-                    color: palette.text
-                    wrapMode: Text.WordWrap
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: "1. Paketleri seçin. 2. Güncelleme planını oluşturup eklenecek ve kaldırılacak paketleri inceleyin. " +
-                          "3. Onay vererek dosyaları hazırlayın. Güncellemeler hemen kurulmaz; yeniden başlatma ayrıca onaylanır."
-                    font.pixelSize: metrics.fontSmall
-                    color: palette.text
-                    wrapMode: Text.WordWrap
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: offlineUpdate.ready ? "Plan hazır" : (offlineUpdate.busy ? "Plan hazırlanıyor..." : "Güncelleme planını oluştur")
-                        Layout.minimumWidth: 0
-                        Layout.preferredWidth: Math.max(160, Math.min(270, pageContent.width * 0.66))
-                        Layout.preferredHeight: Math.max(38, metrics.fontPx(38))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: !offlineUpdate.busy && !offlineUpdate.outcomeUnknown
-                                 && !offlineUpdate.offlineReady
-                                 && !updateCache.downloading
-                                 && !updates.loading && !updates.previewRunning
-                                 && updates.selectedCount > 0
-                                 && updateCache.transactionAvailable
-                        onClicked: offlineUpdate.resolve(updates.selectedNevras())
-                    }
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Planı iptal et"
-                        Layout.preferredHeight: Math.max(38, metrics.fontPx(38))
-                        Layout.minimumWidth: 0
-                        Layout.preferredWidth: Math.max(82, Math.min(116, pageContent.width * 0.27))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: offlineUpdate.ready && !offlineUpdate.preparing
-                        onClicked: offlineUpdate.abandonPlan()
-                    }
-                    Item { Layout.fillWidth: true }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: offlineUpdate.message.length > 0
-                    text: offlineUpdate.message
-                    font.pixelSize: metrics.fontSmall
-                    color: palette.text
-                    wrapMode: Text.WordWrap
-                }
-                ScrollView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 175
-                    visible: offlineUpdate.ready || offlineUpdate.preparing || offlineUpdate.offlineReady
-                    TextArea {
-                        text: offlineUpdate.planText
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: TextEdit.NoWrap
-                        font.family: "monospace"
-                        font.pixelSize: metrics.fontSmall
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: offlineUpdate.preparing
-                    spacing: metrics.spaceCompact
-                    ProgressBar {
-                        Layout.fillWidth: true
-                        from: 0
-                        to: 100
-                        value: offlineUpdate.progressPercent
-                        indeterminate: offlineUpdate.planBytes === 0
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "DNF5 indirilen veri: " +
-                              page.formatCacheBytes(offlineUpdate.downloadedBytes) +
-                              " / tahmini " + page.formatCacheBytes(offlineUpdate.planBytes) +
-                              " (%" + offlineUpdate.progressPercent + "). " +
-                              "Gerçek aktarılan miktar DNF5'in bildirdiği değerlere dayanır."
-                        font.pixelSize: metrics.fontSmall
-                        color: palette.text
-                        wrapMode: Text.WordWrap
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: offlineUpdate.ready || offlineUpdate.preparing
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Güncelleme dosyalarını hazırla"
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                        Layout.preferredWidth: Math.max(160, Math.min(260, pageContent.width * 0.66))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: offlineUpdate.ready && !offlineUpdate.preparing && !offlineUpdate.checkingPreparation && !offlineUpdate.unsafePlan
-                        onClicked: offlinePrepareConfirmation.open()
-                    }
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "İptal iste"
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                        Layout.preferredWidth: Math.max(78, Math.min(105, pageContent.width * 0.27))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: offlineUpdate.preparing
-                        onClicked: offlineUpdate.requestCancellation()
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: offlineUpdate.outcomeUnknown
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Kurtarma durumunu denetle"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                        font.pixelSize: metrics.fontSmall
-                        onClicked: offlineUpdate.recheckRecovery()
-                    }
-                    ThemedActionButton {
-                wrapButtonText: true
-                        text: "Kaydı onayla ve kilidi kaldır"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(44, metrics.fontPx(44))
-                        font.pixelSize: metrics.fontSmall
-                        enabled: offlineUpdate.recoveryVerified
-                        onClicked: recoveryConfirm.open()
-                    }
-                }
-                ThemedActionButton {
-                wrapButtonText: true
-                    visible: offlineUpdate.offlineReady
-                    text: offlineUpdate.clearingPrepared
-                          ? "Çevrimdışı hazırlık temizleniyor..."
-                          : "Hazırlanmış güncellemeyi iptal et"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(38, metrics.fontPx(38))
-                    font.pixelSize: metrics.fontSmall
-                    enabled: !offlineUpdate.clearingPrepared
-                             && !offlineUpdate.rebootRequestRunning
-                             && !offlineUpdate.outcomeUnknown
-                    onClicked: discardOfflineConfirmation.open()
-                }
-                ThemedActionButton {
-                wrapButtonText: true
-                    visible: offlineUpdate.offlineReady
-                    text: offlineUpdate.rebootRequestRunning
-                          ? "Yeniden başlatma isteği yürütülüyor..."
-                          : "Yeniden başlat ve güncellemeleri uygula"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(38, metrics.fontPx(38))
-                    font.pixelSize: metrics.fontSmall
-                    enabled: offlineUpdate.offlineReady
-                             && !offlineUpdate.rebootRequestRunning
-                             && !offlineUpdate.outcomeUnknown
-                             && !offlineUpdate.clearingPrepared
-                    onClicked: offlineRebootConfirmation.open()
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: offlineUpdate.offlineReady
-                    text: "Çevrimdışı hazırlama kaydı oluşturuldu. Şimdi kurulum yapılmadı. " +
-                          "Yeniden başlatma, geçmiş ve kurtarma kontrolü ayrı onay gerektirir; " +
-                          "DNF5 durumunu doğrulamadan bir kez daha hazırlama başlatmayın. " +
-                          "Hazırlanan işlemi ayrıca başlatmak isterseniz terminalde " +
-                          "sudo dnf5 offline reboot komutu kullanılır. " +
-                          "Bu komut bilgisayarı yeniden başlatıp güncelleme işlemini uygulamaya başlayabilir; " +
-                          "kullanmadan önce çalışmalarınızı kaydedin."
-                    font.pixelSize: metrics.fontSmall
-                    font.bold: true
-                    color: palette.text
-                    wrapMode: Text.WordWrap
-                }
-            }
-        }
-
-        Frame {
+        CardFrame {
             visible: page.showAdvancedTools
             Layout.fillWidth: true
             ColumnLayout {
@@ -946,7 +1231,7 @@ Item {
             }
         }
 
-        Frame {
+        CardFrame {
             visible: page.showAdvancedTools
             Layout.fillWidth: true
             ColumnLayout {
@@ -992,103 +1277,8 @@ Item {
             }
         }
 
-        ListView {
-            id: updateList
-            Layout.fillWidth: true
-            // Give the nested update list its own independent vertical range.
-            // Without a preferred height it would collapse inside the outer Flickable.
-            Layout.preferredHeight: Math.max(250, Math.min(400, page.height * 0.58))
-            clip: true
-            spacing: metrics.spaceCompact
-            model: updates
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            section.property: "groupName"
-            section.criteria: ViewSection.FullString
-            section.delegate: Label {
-                required property string section
-                width: updateList.width - 14
-                height: Math.max(36, implicitHeight + metrics.spaceMedium)
-                text: section
-                font.bold: true
-                color: palette.windowText
-                verticalAlignment: Text.AlignVCenter
             }
-
-            delegate: Rectangle {
-                id: updateCard
-                required property string packageName
-                required property string updateVersion
-                required property string installedVersion
-                required property string architecture
-                required property string repository
-                required property bool kernelUpdate
-                required property bool updateSelected
-
-                width: updateList.width - 14
-                height: Math.max(82, cardColumn.implicitHeight + metrics.spaceMedium * 2)
-                radius: metrics.radiusPanel
-                color: palette.base
-                border.color: palette.mid
-                border.width: 1
-
-                ColumnLayout {
-                    id: cardColumn
-                    anchors.fill: parent
-                    anchors.margins: metrics.spaceMedium
-                    spacing: metrics.spaceCompact
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        CheckBox {
-                            checked: updateCard.updateSelected
-                            onToggled: updates.setSelected(updateCard.packageName,
-                                                           updateCard.architecture, checked)
-                            Accessible.name: updateCard.packageName + " güncellemesini seç"
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: updateCard.packageName
-                                  + (updateCard.kernelUpdate ? "  ·  Kernel" : "")
-                            font.family: metrics.systemFont.family
-                            font.pixelSize: metrics.fontTitle
-                            font.bold: true
-                            color: palette.text
-                            elide: Text.ElideRight
-                        }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Kurulu: " + (updateCard.installedVersion.length > 0
-                              ? updateCard.installedVersion : "Bilinmiyor")
-                              + "  →  Yeni: " + updateCard.updateVersion
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontBody
-                        color: palette.text
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Kaynak: " + updateCard.repository
-                              + "  ·  Mimari: " + updateCard.architecture
-                        font.family: metrics.systemFont.family
-                        font.pixelSize: metrics.fontSmall
-                        color: palette.text
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-
-            footer: Label {
-                width: updateList.width
-                visible: !updates.loading && updates.checked
-                         && updates.updateCount === 0 && updates.error.length === 0
-                text: "Etkin depolarda kurulu RPM paketleri için güncelleme adayı bulunamadı."
-                color: palette.text
-                font.pixelSize: metrics.fontBody
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-            }
-        }
+            Item { Layout.fillWidth: true; Layout.preferredHeight: RoTokens.spaceLg }
         }
     }
 }

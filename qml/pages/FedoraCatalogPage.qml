@@ -16,7 +16,7 @@ Item {
     readonly property bool narrow: width < Math.max(760, 760 * metrics.fontScale)
     readonly property int margin: Math.max(12, Math.min(36, width / 16))
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
     FedoraPackageModel { id: fedoraPackages }
     Component.onCompleted: fedoraPackages.search("")
 
@@ -213,7 +213,6 @@ Item {
                             Layout.minimumHeight: 58
                             radius: metrics.radiusInner
                             color: palette.alternateBase
-                            border.color: palette.mid
                             clip: true
 
                             Image {

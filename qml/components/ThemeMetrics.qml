@@ -104,12 +104,13 @@ QtObject {
     readonly property real tokenRadiusMd: RoTokens.radiusMd
     readonly property real tokenRadiusLg: RoTokens.radiusLg
 
-    readonly property real radiusUnit: Platform.Units.cornerRadius
-    readonly property real radiusBadge: radiusUnit * 2
-    readonly property real radiusControl: radiusUnit * 2.5
-    readonly property real radiusInner: radiusUnit * 3
-    readonly property real radiusPanel: radiusUnit * 3.5
-    readonly property real radiusCard: radiusUnit * 4.5
+    // Köşeler RoTokens ölçeğinden (4 / 8 / 12 / 18); ölçek dışı değer yok.
+    readonly property real radiusUnit: RoTokens.radiusXs
+    readonly property real radiusBadge: RoTokens.radiusXs
+    readonly property real radiusControl: RoTokens.radiusSm
+    readonly property real radiusInner: RoTokens.radiusSm
+    readonly property real radiusPanel: RoTokens.radiusMd
+    readonly property real radiusCard: RoTokens.radiusMd
 
     readonly property real spaceUnit: Platform.Units.smallSpacing
     readonly property real spaceCompact: Platform.Units.smallSpacing

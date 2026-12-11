@@ -1,279 +1,222 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import RoStore 1.0
 import "../components"
 
+// Kurulu: kaynak süzgeci (Tümü / RPM / Flatpak) + kart ızgarası. Uygulamalar ana pencerenin
+// başlatıcı listesinden gelir (simgeleriyle); "Tüm paketler" kipi sistem bileşenlerini de
+// gösterir. Karta tıklayınca uygulamanın ayrıntı sayfası açılır.
 Item {
     id: page
+
     property var flatpak: null
-    property string source: "rpm"
-    property bool applicationsOnly: true
-    property var visibleRows: []
-    property int visibleLimit: 48
+    // Ana pencerenin kurulu uygulama listesi: [{name, appId, iconUrl, source, packageName, scope}]
+    property var installedApps: []
+    property string source: "all"       // all | rpm | flatpak
+    property bool allPackages: false
+    property int visibleLimit: 120
+    property string query: ""
+
     signal backRequested()
     signal flatpakRequested()
+    signal installedAppRequested(var app)
 
-    SystemPalette { id: palette }
-    ThemeMetrics { id: metrics }
     InstalledRpmModel { id: rpm }
 
-    function formatSize(bytes) {
-        const value = Number(bytes)
-        if (!isFinite(value) || value < 0) return "Bilinmiyor"
-        if (value < 1048576) return (value / 1024).toFixed(1) + " KB"
-        if (value < 1073741824) return (value / 1048576).toFixed(1) + " MB"
-        return (value / 1073741824).toFixed(2) + " GB"
+    readonly property int gap: RoTokens.spaceMd
+    readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
+    readonly property int tileHeight: Math.round(Kirigami.Units.gridUnit * 5.5)
+    readonly property int tileMinWidth: Math.round(Kirigami.Units.gridUnit * 15)
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+
+    property int rpmRevision: 0
+    Connections {
+        target: rpm
+        function onChanged() { page.rpmRevision++ }
     }
 
-    function updateRows() {
-        if (!flatpak) return
-        const rows = source === "rpm" ? rpm.packages : flatpak.installed
-        const query = search.text.trim().toLocaleLowerCase()
-        const matching = []
-        for (let i = 0; i < rows.length; ++i) {
-            const row = rows[i]
-            if (source === "rpm" && applicationsOnly && rpm.applicationMetadataReady
-                    && !row.isApplication)
+    readonly property var allRows: {
+        const rev = page.rpmRevision
+        const out = []
+        const apps = page.installedApps || []
+        for (let i = 0; i < apps.length; ++i) {
+            if (apps[i].source === "flatpak" || !page.allPackages)
+                out.push({ name: apps[i].name, appId: apps[i].appId, iconUrl: apps[i].iconUrl,
+                           source: apps[i].source, packageName: apps[i].packageName,
+                           scope: apps[i].scope || "", version: "", system: false })
+        }
+        if (page.allPackages) {
+            const rows = rpm.packages
+            for (let i = 0; i < rows.length; ++i)
+                out.push({ name: rows[i].displayName || rows[i].name, appId: "", iconUrl: "",
+                           source: "rpm", packageName: rows[i].name, scope: "",
+                           version: rows[i].version || "", system: !rows[i].isApplication })
+        }
+        return out
+    }
+    readonly property var visibleRows: {
+        const q = page.query.trim().toLocaleLowerCase()
+        const out = []
+        for (let i = 0; i < allRows.length; ++i) {
+            const r = allRows[i]
+            if (page.source !== "all" && r.source !== page.source)
                 continue
-            if (!query || ((row.displayName || "") + " " + (row.name || "")
-                    + " " + (row.id || ""))
-                    .toLocaleLowerCase().indexOf(query) >= 0)
-                matching.push(row)
+            if (q.length > 0 && (r.name + " " + r.packageName + " " + r.appId).toLocaleLowerCase().indexOf(q) < 0)
+                continue
+            out.push(r)
         }
-        visibleRows = matching
+        return out
     }
-
-    function counterpart(row) {
-        if (source === "rpm") {
-            const ids = row.appIds || []
-            const installed = flatpak.installed
-            for (let i = 0; i < installed.length; ++i)
-                if (ids.indexOf(installed[i].id) >= 0)
-                    return "Flatpak: " + (installed[i].version || "Sürüm bilinmiyor")
-                        + " · " + (installed[i].origin || "Kaynak bilinmiyor")
-        } else {
-            const installed = rpm.packages
-            for (let i = 0; i < installed.length; ++i)
-                if ((installed[i].appIds || []).indexOf(row.id) >= 0)
-                    return "RPM: " + (installed[i].version || "Sürüm bilinmiyor")
-        }
-        return ""
+    readonly property int rpmCount: {
+        let n = 0
+        for (let i = 0; i < allRows.length; ++i) if (allRows[i].source === "rpm") ++n
+        return n
     }
+    readonly property int flatpakCount: allRows.length - rpmCount
 
     Component.onCompleted: {
         rpm.refresh()
-        flatpak.refresh()
-    }
-    onSourceChanged: {
-        visibleLimit = 48
-        updateRows()
-    }
-    onApplicationsOnlyChanged: {
-        visibleLimit = 48
-        updateRows()
+        if (flatpak && !flatpak.loading && !flatpak.busy)
+            flatpak.refresh()
     }
 
-    Connections {
-        target: rpm
-        function onChanged() { page.updateRows() }
-    }
-    Connections {
-        target: flatpak
-        function onInventoryChanged() { page.updateRows() }
-    }
-
-    ScrollView {
-        id: view
+    GridView {
+        id: grid
         anchors.fill: parent
+        leftMargin: page.sideMargin
+        rightMargin: page.sideMargin - page.gap
         clip: true
-        contentWidth: availableWidth
+        model: page.visibleRows.slice(0, page.visibleLimit)
+        boundsBehavior: Flickable.StopAtBounds
+        reuseItems: true
+        QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
-        ColumnLayout {
-            width: Math.max(0, view.availableWidth - 28)
-            x: 14
-            y: 14
-            spacing: metrics.spaceMedium
+        readonly property real usableWidth: width - leftMargin - rightMargin
+        readonly property int columns: Math.max(1, Math.floor((usableWidth + page.gap) / (page.tileMinWidth + page.gap)))
+        cellWidth: Math.floor(usableWidth / columns)
+        cellHeight: page.tileHeight + page.gap
+
+        header: ColumnLayout {
+            width: grid.usableWidth - page.gap
+            spacing: RoTokens.spaceLg
+
+            Item { Layout.preferredHeight: RoTokens.spaceXs }
 
             RowLayout {
                 Layout.fillWidth: true
-                ThemedIconButton {
-                    text: "Geri"
-                    themedIconName: "go-previous"
-                    Layout.preferredHeight: 42
-                    onClicked: page.backRequested()
-                }
-                Label {
+                spacing: RoTokens.spaceMd
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: "Kurulu yazılımlar"
-                    font.pixelSize: metrics.fontPageTitle
-                    font.bold: true
-                    color: palette.windowText
-                    elide: Text.ElideRight
+                    spacing: 2
+                    Kirigami.Heading {
+                        level: 1
+                        text: "Kurulu uygulamalar"
+                        font.bold: true
+                    }
+                    QQC2.Label {
+                        text: page.visibleRows.length + " kayıt"
+                              + (rpm.loading || (page.flatpak && page.flatpak.loading) ? " · okunuyor…" : "")
+                        color: page.secondaryText
+                    }
                 }
-                ThemedIconButton {
+                QQC2.Button {
+                    icon.name: "view-refresh"
                     text: "Yenile"
-                    themedIconName: "view-refresh"
-                    Layout.preferredHeight: 42
-                    enabled: !rpm.loading && !flatpak.loading && !flatpak.busy
+                    enabled: !rpm.loading && !!page.flatpak && !page.flatpak.loading && !page.flatpak.busy
                     onClicked: {
                         rpm.refresh()
-                        flatpak.refresh()
+                        page.flatpak.refresh()
                     }
                 }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: "RPM ve Flatpak ayrı listelenir. Tüm RPM paketleri görünümü sistem bileşenlerini de içerir."
-                wrapMode: Text.WordWrap
-                color: palette.windowText
+                QQC2.Button {
+                    text: "Flatpak yönetimi"
+                    onClicked: page.flatpakRequested()
+                }
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: page.source === "rpm"
-                Label {
-                    text: "RPM görünümü"
-                    color: palette.windowText
+                spacing: RoTokens.spaceMd
+                QQC2.TabBar {
+                    currentIndex: page.source === "all" ? 0 : page.source === "rpm" ? 1 : 2
+                    QQC2.TabButton { text: "Tümü"; width: implicitWidth; onClicked: page.source = "all" }
+                    QQC2.TabButton { text: "RPM (" + page.rpmCount + ")"; width: implicitWidth; onClicked: page.source = "rpm" }
+                    QQC2.TabButton { text: "Flatpak (" + page.flatpakCount + ")"; width: implicitWidth; onClicked: page.source = "flatpak" }
                 }
-                ComboBox {
+                Kirigami.SearchField {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 42
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+                    placeholderText: "Kurulu yazılım ara..."
+                    Accessible.name: "Kurulu yazılım ara"
+                    onTextChanged: { page.query = text; page.visibleLimit = 120 }
+                }
+                Item { Layout.fillWidth: true }
+                QQC2.ComboBox {
+                    visible: page.source !== "flatpak"
                     model: ["Uygulamalar", "Tüm paketler"]
-                    currentIndex: page.applicationsOnly ? 0 : 1
-                    onActivated: page.applicationsOnly = currentIndex === 0
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.source === "rpm" && !rpm.applicationMetadataReady
-                text: "Uygulama kataloğu hazır değil; şimdilik tüm RPM paketleri gösteriliyor."
-                wrapMode: Text.WordWrap
-                color: palette.windowText
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                ThemedActionButton {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    text: "RPM paketleri (" + rpm.packages.length + ")"
-                    accented: page.source === "rpm"
-                    onClicked: page.source = "rpm"
-                }
-                ThemedActionButton {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    text: "Flatpak uygulamaları (" + flatpak.installed.length + ")"
-                    accented: page.source === "flatpak"
-                    onClicked: page.source = "flatpak"
+                    currentIndex: page.allPackages ? 1 : 0
+                    onActivated: { page.allPackages = currentIndex === 1; page.visibleLimit = 120 }
+                    Accessible.name: "RPM görünümü"
                 }
             }
 
-            TextField {
-                id: search
+            NoteBox {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                placeholderText: "Kurulu yazılım ara..."
-                onTextChanged: {
-                    page.visibleLimit = 48
-                    page.updateRows()
-                }
+                warning: true
+                iconName: "dialog-warning"
+                text: rpm.error.length > 0 && page.source !== "flatpak" ? rpm.error : ""
             }
-
-            Label {
+            QQC2.Label {
                 Layout.fillWidth: true
-                visible: rpm.error.length > 0 && page.source === "rpm"
-                text: rpm.error
-                wrapMode: Text.WordWrap
-                color: palette.windowText
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.source === "flatpak" && !flatpak.available
+                visible: page.source !== "rpm" && !!page.flatpak && !page.flatpak.available
                 text: "Flatpak bu sistemde kurulu değil."
-                color: palette.windowText
+                color: page.secondaryText
             }
-            Label {
+            QQC2.Label {
                 Layout.fillWidth: true
-                visible: (page.source === "rpm" ? rpm.loading : flatpak.loading)
-                text: "Kurulu yazılımlar okunuyor..."
-                color: palette.windowText
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: !(page.source === "rpm" ? rpm.loading : flatpak.loading)
-                         && page.visibleRows.length === 0
+                visible: page.visibleRows.length === 0 && !rpm.loading
                 text: "Eşleşen yazılım bulunamadı."
-                color: palette.windowText
+                color: page.secondaryText
+                horizontalAlignment: Text.AlignHCenter
+                topPadding: RoTokens.spaceXl
             }
+            Item { Layout.preferredHeight: RoTokens.spaceXs }
+        }
 
-            Repeater {
-                model: page.visibleRows.slice(0, page.visibleLimit)
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property string otherSource: page.counterpart(modelData)
-                    Layout.fillWidth: true
-                    implicitHeight: details.implicitHeight + 20
-                    radius: metrics.radiusCard
-                    color: palette.base
-                    border.color: palette.mid
-                    ColumnLayout {
-                        id: details
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 12
-                        y: 10
-                        spacing: 4
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.displayName || modelData.name || modelData.id || "?"
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: "Sürüm: " + (modelData.version || "Bilinmiyor")
-                                  + " · Mimari: " + (modelData.architecture || "Bilinmiyor")
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: page.source === "rpm"
-                                  ? "Kaynak: RPM · Kurulu boyut: " + page.formatSize(modelData.installedSize)
-                                  : "Kaynak: " + (modelData.origin || "Bilinmiyor")
-                                    + " (" + (modelData.scope === "user" ? "Kullanıcı" : "Sistem") + ")"
-                                    + " · Kurulu boyut: " + (modelData.installedSize || "Bilinmiyor")
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: otherSource.length > 0
-                            text: "Aynı uygulama diğer kaynakta da kurulu · " + otherSource
-                            color: palette.windowText
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
+        delegate: Item {
+            id: cell
+            required property var modelData
+            width: grid.cellWidth
+            height: grid.cellHeight
+            AppTile {
+                width: parent.width - page.gap
+                height: page.tileHeight
+                appName: cell.modelData.name
+                iconUrl: cell.modelData.iconUrl
+                summary: cell.modelData.system ? "Sistem bileşeni · " + cell.modelData.version
+                         : (cell.modelData.version ? "Sürüm " + cell.modelData.version : "")
+                sources: [cell.modelData.source === "flatpak" ? "Flatpak" : "RPM"]
+                installed: false
+                onClicked: page.installedAppRequested(cell.modelData)
             }
+        }
 
-            ThemedActionButton {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
+        footer: Item {
+            width: grid.usableWidth - page.gap
+            height: showMore.visible ? showMore.implicitHeight + RoTokens.spaceXl * 2 : RoTokens.spaceXl
+            QQC2.Button {
+                id: showMore
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
                 visible: page.visibleRows.length > page.visibleLimit
                 text: "Daha fazla göster (" + Math.min(page.visibleLimit, page.visibleRows.length)
                       + " / " + page.visibleRows.length + ")"
-                onClicked: page.visibleLimit += 48
+                onClicked: page.visibleLimit += 120
             }
-            ThemedActionButton {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                visible: page.source === "flatpak"
-                text: "Flatpak yönetimine git"
-                onClicked: page.flatpakRequested()
-            }
-            Item { Layout.fillWidth: true; Layout.preferredHeight: 14 }
         }
     }
 }

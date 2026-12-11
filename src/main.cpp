@@ -208,8 +208,21 @@ int main(int argc, char *argv[])
         {QStringLiteral("qaEmptyCatalog"),
          app.arguments().contains(QStringLiteral("--qa-empty-catalog"))},
         {QStringLiteral("qaOpenExplore"),
-         app.arguments().contains(QStringLiteral("--qa-open-explore"))}
+         app.arguments().contains(QStringLiteral("--qa-open-explore"))},
+        {QStringLiteral("qaOpenDownloads"),
+         app.arguments().contains(QStringLiteral("--qa-open-downloads"))}
     };
+    // QA: sahte katalogdaki bir uygulamanın önizleme panelini ya da ayrıntı sayfasını aç
+    // (ad ya da kimlik; ikinci değer "source" ile Flathub/Fedora/Ro-ASD kaynağı seçilebilir).
+    const int qaPreviewIndex = args.indexOf(QStringLiteral("--qa-open-preview"));
+    const int qaDetailIndex = args.indexOf(QStringLiteral("--qa-open-detail"));
+    const int qaSourceIndex = args.indexOf(QStringLiteral("--qa-app-source"));
+    if (qaPreviewIndex >= 0 && qaPreviewIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaOpenPreview"), args.at(qaPreviewIndex + 1));
+    if (qaDetailIndex >= 0 && qaDetailIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaOpenDetail"), args.at(qaDetailIndex + 1));
+    if (qaSourceIndex >= 0 && qaSourceIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaAppSource"), args.at(qaSourceIndex + 1));
     const int qaCategoryIndex = args.indexOf(QStringLiteral("--qa-explore-category"));
     const int qaSearchIndex = args.indexOf(QStringLiteral("--qa-search"));
     if (qaSearchIndex >= 0 && qaSearchIndex + 1 < args.size())
