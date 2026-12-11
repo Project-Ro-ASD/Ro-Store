@@ -368,16 +368,27 @@ void UnifiedCatalogModel::setSourceEntries(const QString &source,
 void UnifiedCatalogModel::setInstalledMarkers(const QSet<QString> &rpmPackages,
                                               const QSet<QString> &appIds)
 {
+    setInstalledMarkers(rpmPackages, appIds, appIds);
+}
+
+void UnifiedCatalogModel::setInstalledMarkers(const QSet<QString> &rpmPackages,
+                                              const QSet<QString> &appIds,
+                                              const QSet<QString> &flatpakIds)
+{
+    QSet<QString> flatpak;
+    for (const QString &id : flatpakIds)
+        flatpak.insert(normalizedId(id));
     QSet<QString> rpm;
     for (const QString &name : rpmPackages)
         rpm.insert(name.toLower());
     QSet<QString> ids;
     for (const QString &id : appIds)
         ids.insert(normalizedId(id));
-    if (rpm == m_installedRpm && ids == m_installedIds)
+    if (rpm == m_installedRpm && ids == m_installedIds && flatpak == m_installedFlatpak)
         return;
     m_installedRpm = rpm;
     m_installedIds = ids;
+    m_installedFlatpak = flatpak;
     refreshInstalledFlags();
 }
 
@@ -436,6 +447,12 @@ void UnifiedCatalogModel::rebuild()
             fill(app.developer, entry.developer);
             fill(app.iconUrl, entry.iconUrl);
             fill(app.version, entry.version);
+            if (source == QLatin1String("roasd"))
+                fill(app.roVersion, entry.version);
+            else if (source == QLatin1String("fedora"))
+                fill(app.rpmVersion, entry.version);
+            else if (source == QLatin1String("flathub"))
+                fill(app.flatpakVersion, entry.version);
             if (entry.date > app.date)
                 app.date = entry.date;
             if (!app.sources.contains(source))
@@ -493,24 +510,42 @@ void UnifiedCatalogModel::rebuild()
         m_sourceCounts.insert(source, perSource.value(source));
 
     // Kurulu bayrakları birleşik liste hazır olunca hesaplanır; görünüm tek sıfırlamayla.
-    for (App &app : m_all)
+    for (App &app : m_all) {
+        applySourceInstalled(app);
         app.installed = isInstalled(app);
+    }
     emit catalogChanged();
     applyView();
 }
 
+// Kurulu durumunu kaynak başına hesaplar (kaynaklar arası birleşmez).
+void UnifiedCatalogModel::applySourceInstalled(App &app) const
+{
+    // RPM kaynakları: paket adı ya da kurulu RPM'in AppStream kimliği (m_installedIds).
+    const bool idInstalled = !app.id.isEmpty() && m_installedIds.contains(normalizedId(app.id));
+    app.roInstalled = !app.roPackage.isEmpty()
+        && (m_installedRpm.contains(app.roPackage.toLower()) || idInstalled);
+    app.rpmInstalled = !app.rpmPackage.isEmpty()
+        && (m_installedRpm.contains(app.rpmPackage.toLower()) || idInstalled);
+    app.flatpakInstalled = !app.flatpakId.isEmpty()
+        && m_installedFlatpak.contains(normalizedId(app.flatpakId));
+}
+
 bool UnifiedCatalogModel::isInstalled(const App &app) const
 {
-    return m_installedIds.contains(normalizedId(app.id))
-        || (!app.flatpakId.isEmpty() && m_installedIds.contains(normalizedId(app.flatpakId)))
-        || (!app.roPackage.isEmpty() && m_installedRpm.contains(app.roPackage.toLower()))
-        || (!app.rpmPackage.isEmpty() && m_installedRpm.contains(app.rpmPackage.toLower()));
+    // Genel "kurulu" bayrağı: herhangi bir kaynakta kurulu (yalnız bilgi amaçlı;
+    // düğme ve karar için installedBySource kullanılır).
+    return app.roInstalled || app.rpmInstalled || app.flatpakInstalled;
 }
 
 void UnifiedCatalogModel::refreshInstalledFlags()
 {
     bool changed = false;
     for (App &app : m_all) {
+        const bool ro = app.roInstalled, rpm = app.rpmInstalled, fp = app.flatpakInstalled;
+        applySourceInstalled(app);
+        if (ro != app.roInstalled || rpm != app.rpmInstalled || fp != app.flatpakInstalled)
+            changed = true;
         const bool now = isInstalled(app);
         if (now != app.installed) {
             app.installed = now;
@@ -619,6 +654,15 @@ QVariantMap UnifiedCatalogModel::toMap(const App &app) const
         {QStringLiteral("openSource"), app.openSource},
         {QStringLiteral("iconUrl"), app.iconUrl},
         {QStringLiteral("version"), app.version},
+        // Kaynak başına sürüm ve kurulu durumu (anahtarlar: roasd, fedora, flathub).
+        {QStringLiteral("versions"), QVariantMap{
+            {QStringLiteral("roasd"), app.roVersion},
+            {QStringLiteral("fedora"), app.rpmVersion},
+            {QStringLiteral("flathub"), app.flatpakVersion}}},
+        {QStringLiteral("installedBySource"), QVariantMap{
+            {QStringLiteral("roasd"), app.roInstalled},
+            {QStringLiteral("fedora"), app.rpmInstalled},
+            {QStringLiteral("flathub"), app.flatpakInstalled}}},
         {QStringLiteral("date"), app.date},
         {QStringLiteral("featured"), app.featured},
         {QStringLiteral("roPackage"), app.roPackage},

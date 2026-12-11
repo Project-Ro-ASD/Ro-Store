@@ -24,7 +24,7 @@ Rectangle {
     color: kind === "neutral"
            ? Kirigami.ColorUtils.linearInterpolation(
                  Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixPressed)
-           : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, semantic, 0.16)
+           : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, semantic, RoMix.mixTint)
 
     QQC2.Label {
         id: label
@@ -35,7 +35,7 @@ Rectangle {
         font.bold: true
         color: tag.kind === "neutral"
                ? Kirigami.ColorUtils.linearInterpolation(
-                     Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+                     Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
                : tag.kind === "accent" ? Kirigami.Theme.textColor : tag.semantic
     }
 }

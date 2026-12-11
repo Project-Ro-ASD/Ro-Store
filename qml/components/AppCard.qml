@@ -19,9 +19,9 @@ Rectangle {
 
     // System-controlled readable secondary labels (not QPalette.mid).
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color secondaryWindowText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     // Blend the active accent with the foreground to keep meaningful labels
     // colored but comfortable in both light and dark color schemes.

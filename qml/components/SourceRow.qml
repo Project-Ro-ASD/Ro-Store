@@ -19,7 +19,7 @@ Rectangle {
     signal toggled(bool value)
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     Layout.fillWidth: true
     implicitHeight: rowLayout.implicitHeight + RoTokens.spaceMd * 2
@@ -34,7 +34,7 @@ Rectangle {
         spacing: RoTokens.spaceMd
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: Kirigami.Units.smallSpacing / 2
             Label {
                 Layout.fillWidth: true
                 text: row.title

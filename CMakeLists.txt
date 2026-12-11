@@ -64,6 +64,7 @@ qt_add_executable(ro-store
     src/packages/PackageTransactionManager.cpp
     src/packages/TransferEstimate.h
     src/packages/TransferEstimate.cpp
+    src/packages/RpmProgress.h
     src/packages/TransferEstimator.h
     src/packages/TransferEstimator.cpp
     src/AppLauncher.h
@@ -104,7 +105,7 @@ target_link_libraries(
 
 # Ro-Theme token tekilleri: Ro-Theme kurulu olmayan sistemlerde de çalışsın diye
 # dist/qml/RoTokens.qml kopyası uygulamayla gelir (rehber 02). Elle düzenlenmez.
-set_source_files_properties(qml/theme/RoTokens.qml
+set_source_files_properties(qml/theme/RoTokens.qml qml/theme/RoMix.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(ro-store
@@ -151,6 +152,7 @@ qt_add_qml_module(ro-store
         qml/components/DetailScaffold.qml
         qml/components/AppPreviewDrawer.qml
         qml/theme/RoTokens.qml
+        qml/theme/RoMix.qml
 )
 
 qt_add_resources(ro-store "branding"
@@ -313,4 +315,12 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-transfer-estimate-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-transfer-estimate-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME transfer-estimate COMMAND ro-store-transfer-estimate-test)
+
+    qt_add_executable(ro-store-rpm-progress-test
+        tests/packages/test_rpm_progress.cpp
+        src/packages/RpmProgress.h
+    )
+    target_include_directories(ro-store-rpm-progress-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-rpm-progress-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME rpm-progress COMMAND ro-store-rpm-progress-test)
 endif()

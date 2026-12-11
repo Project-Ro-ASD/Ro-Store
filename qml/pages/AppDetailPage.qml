@@ -11,7 +11,7 @@ Item {
     ThemeMetrics { id: metrics }
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color accentForeground: metrics.readableText(
         Kirigami.Theme.highlightColor, Kirigami.Theme.highlightedTextColor, Kirigami.Theme.textColor)
 
@@ -20,10 +20,18 @@ Item {
     property string descriptionText: ""
     property string categoryText: ""
     property string versionText: ""
+    // true: güncelleme kararı dnf5'in bildirdiği bekleyen güncellemeden gelir
+    // (Fedora RPM); versionText karşılaştırılmaz. false: versionText aynı kaynağın sürümüdür.
+    property bool versionIsPendingUpdate: false
+    property string pendingUpdateVersion: ""
     property string packageName: ""
     property string iconUrl: ""
     property var screenshotUrls: []
+    // "ro-asd": Ro-ASD kaynağı. Başka değer: gerçek dnf depo kimliği; boş: depo kısıtı yok
+    // (Fedora kaynağı: fedora, updates ve üçüncü taraf depolar birlikte aranır).
     property string packageRepository: "ro-asd"
+    readonly property string transactionRepositoryId:
+        packageRepository === "ro-asd" ? "ro-asd-beta" : packageRepository
     // Birleşik katalog kaydından gelen ek bilgiler (hepsi isteğe bağlıdır).
     property string developerText: ""
     property string licenseText: ""
@@ -33,7 +41,6 @@ Item {
     property string subcategoryText: ""
     property var sourceList: []
     property string homeLabel: "Keşfet"
-    property string managedNote: ""
     property var similarApps: []
     property var appRecord: null
     // Önizleme panelindeki "Kur" ile gelindiyse, durum denetimi bitince kurulum akışı bir kez başlatılır
@@ -222,7 +229,7 @@ Item {
 
         page.trackedTransaction =
             packageTransactionManager.enqueueInstall(
-                page.packageName, page.packageRepository === "ro-asd" ? "ro-asd-beta" : page.packageRepository
+                page.packageName, page.transactionRepositoryId
             )
     }
 
@@ -235,7 +242,7 @@ Item {
 
         page.trackedTransaction =
             packageTransactionManager.enqueueUpgrade(
-                page.packageName, page.packageRepository === "ro-asd" ? "ro-asd-beta" : page.packageRepository
+                page.packageName, page.transactionRepositoryId
             )
     }
 
@@ -316,10 +323,7 @@ Item {
                 page.lastActionSuccess = true
                 page.logsExpanded = false
 
-                packageStatus.checkInstalled(
-                    page.packageName,
-                    page.versionText
-                )
+                page.refreshPackageStatus()
 
             } else if (page.trackedTransaction.state === PackageTransaction.OutcomeUnknown) {
                 page.lastActionMessage = page.trackedTransaction.errorMessage
@@ -334,20 +338,14 @@ Item {
                 page.lastActionSuccess = false
                 page.logsExpanded = true
 
-                packageStatus.checkInstalled(
-                    page.packageName,
-                    page.versionText
-                )
+                page.refreshPackageStatus()
 
             } else if (page.trackedTransaction.state === PackageTransaction.Cancelled) {
                 page.lastActionMessage = "İşlem iptal edildi."
                 page.lastActionSuccess = false
                 page.logsExpanded = false
 
-                packageStatus.checkInstalled(
-                    page.packageName,
-                    page.versionText
-                )
+                page.refreshPackageStatus()
             }
         }
     }
@@ -365,10 +363,14 @@ Item {
             page.trackedTransaction = page.initialTransaction || pending
         }
 
-        packageStatus.checkInstalled(
-            page.packageName,
-            page.versionText
-        )
+        page.refreshPackageStatus()
+    }
+
+    function refreshPackageStatus() {
+        if (page.versionIsPendingUpdate)
+            packageStatus.checkInstalledPending(page.packageName, page.pendingUpdateVersion)
+        else
+            packageStatus.checkInstalled(page.packageName, page.versionText)
     }
 
     // Birincil eylem: kur / güncelle / depo hazırla; kurulu ve güncel ise açar.
@@ -398,15 +400,29 @@ Item {
         page.lastActionSuccess = true
     }
 
+    // Önizlemeden "Kur" ile gelindiyse, durum ve depo denetimi bitince kurulum bir kez
+    // başlatılır. Depo eylemi gerekiyorsa (Ro-ASD deposu kurulu/etkin değil) otomatik
+    // eylem ATLANIR: pkexec ile depo kurma/etkinleştirme kullanıcının kendi basışıyla
+    // olmalıdır; sayfa yalnız açılır ve düğme "Depoyu hazırla" gibi görünür.
+    function tryAutoInstall() {
+        if (!page.autoInstall || page.autoInstallHandled || packageStatus.checking)
+            return
+        if (page.repositorySourceManager && page.repositorySourceManager.checking)
+            return
+        page.autoInstallHandled = true
+        if (page.repositoryBlocked || packageStatus.installed || page.transactionRunning)
+            return
+        page.runPrimaryAction()
+    }
+
     Connections {
         target: packageStatus
-        function onCheckingChanged() {
-            if (packageStatus.checking || !page.autoInstall || page.autoInstallHandled)
-                return
-            page.autoInstallHandled = true
-            if (!packageStatus.installed && !page.transactionRunning)
-                page.runPrimaryAction()
-        }
+        function onCheckingChanged() { page.tryAutoInstall() }
+    }
+
+    Connections {
+        target: page.repositorySourceManager
+        function onCheckingChanged() { page.tryAutoInstall() }
     }
 
     // Pencere düzeyindeki Escape önce açık pencereyi kapatsın.
@@ -484,7 +500,6 @@ Item {
         ]
         links: []
         screenshots: page.screenshotUrls || []
-        managedNote: page.managedNote
         similarApps: page.similarApps
         sources: page.effectiveSources
         currentSource: page.currentSource
@@ -670,7 +685,7 @@ Item {
                 ThemedActionButton {
                     text: "Durumu Yenile"
                     enabled: !packageStatus.checking && !page.transactionRunning
-                    onClicked: packageStatus.checkInstalled(page.packageName, page.versionText)
+                    onClicked: page.refreshPackageStatus()
                 }
             },
             Label {

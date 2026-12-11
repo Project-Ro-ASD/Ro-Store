@@ -1,5 +1,7 @@
 #include "PackageTransactionManager.h"
 #include "backends/Dnf5Backend.h"
+#include "RpmProgress.h"
+#include "QaMode.h"
 
 #include <QDebug>
 #include <QLocale>
@@ -546,9 +548,13 @@ PackageTransactionManager::PackageTransactionManager(
 
             resetDownloadSpeedTracking();
 
-            // Yeni bir paket işlemi başladıysa öncekini tamamlanmış say.
-            if (!m_rpmCurrentNevra.isEmpty() && m_rpmCurrentNevra != nevra)
+            // Yeni bir rpm eylemi (paket + eylem türü) başladıysa öncekini tamamlanmış say.
+            // Yeniden kurmada aynı NEVRA hem kurulur hem temizlenir; yalnız ad yetmez.
+            const QString key = nevra + QLatin1Char('#') + QString::number(action);
+            const bool sameUnstarted = m_rpmCurrentKey == nevra + QStringLiteral("#?");
+            if (!m_rpmCurrentKey.isEmpty() && m_rpmCurrentKey != key && !sameUnstarted)
                 ++m_rpmCompletedActions;
+            m_rpmCurrentKey = key;
             m_rpmCurrentNevra = nevra;
 
             m_activeTransaction->setState(
@@ -587,12 +593,15 @@ PackageTransactionManager::PackageTransactionManager(
 
             // Paket başına yüzde, işlemdeki tüm paketler üzerinden birleştirilir.
             if (m_rpmCurrentNevra != nevra) {
-                if (!m_rpmCurrentNevra.isEmpty())
+                // Başlangıç bildirimi kaçırıldıysa yeni eylem say.
+                if (!m_rpmCurrentKey.isEmpty())
                     ++m_rpmCompletedActions;
                 m_rpmCurrentNevra = nevra;
+                m_rpmCurrentKey = nevra + QLatin1Char('#') + QStringLiteral("?");
             }
-            const int items = qMax(1, m_activeTransaction->resolvedItemCount());
-            advanceRpmProgress((m_rpmCompletedActions + percent / 100.0) / items);
+            advanceRpmProgress(RpmProgress::fraction(
+                m_rpmCompletedActions, percent / 100.0,
+                RpmProgress::expectedActions(m_activeTransaction->resolvedItems())));
 
             qInfo()
                 << "TRANSACTION RPM PROGRESS:"
@@ -1022,6 +1031,10 @@ PackageTransactionManager::enqueue(
     const QString &repositoryId
 )
 {
+    // QA modunda hiçbir dnf5 işlemi kuyruğa girmez.
+    if (QaMode::rejectMutation("PackageTransactionManager::enqueue"))
+        return nullptr;
+
     const QString cleanName = packageName.trimmed();
 
     const QString pendingOffline = QStandardPaths::writableLocation(
@@ -1612,6 +1625,7 @@ void PackageTransactionManager::releaseActiveAndStartNext()
     m_rpmPhaseStarted = false;
     m_rpmCompletedActions = 0;
     m_rpmCurrentNevra.clear();
+    m_rpmCurrentKey.clear();
 
     m_downloadedById.clear();
     m_downloadTotalById.clear();

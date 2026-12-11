@@ -35,7 +35,7 @@ ColumnLayout {
             text: strip.note
             font: Kirigami.Theme.smallFont
             color: Kirigami.ColorUtils.linearInterpolation(
-                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
             elide: Text.ElideRight
             Layout.fillWidth: true
         }

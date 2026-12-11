@@ -17,13 +17,15 @@ QQC2.Drawer {
     property var fedora: null      // FedoraPackageModel: Fedora ekran görüntüleri için
     property var flatpak: null     // FlatpakManager: Flathub ekran görüntüleri için
     property string source: ""
+    // Seçili kaynakta kurulu mu? (kaynaklar arası birleşik "installed" yerine kaynak başına durum)
+    readonly property bool sourceInstalled: !!(app && app.installedBySource && app.installedBySource[source])
 
     signal detailRequested(var app, string source, bool install)
     signal launchRequested(var app, string source)
 
     readonly property var sourceNames: ({ roasd: "Ro-ASD", fedora: "Fedora", flathub: "Flathub" })
     readonly property color secondaryColor: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     function openFor(record) {
         app = record
@@ -123,9 +125,13 @@ QQC2.Drawer {
                                 kind: "accent"
                             }
                             Tag {
-                                visible: drawer.app && drawer.app.installed
+                                visible: drawer.sourceInstalled
                                 text: "Kurulu"
                                 kind: "positive"
+                            }
+                            Tag {
+                                visible: drawer.app && drawer.app.installed && !drawer.sourceInstalled
+                                text: "Başka kaynakta kurulu"
                             }
                         }
                         RowLayout {
@@ -134,15 +140,16 @@ QQC2.Drawer {
                             spacing: RoTokens.spaceMd
                             ThemedActionButton {
                                 accented: true
-                                text: drawer.app && drawer.app.installed ? "Aç" : "Kur"
+                                text: drawer.sourceInstalled ? "Aç" : "Kur"
                                 Layout.minimumWidth: Kirigami.Units.gridUnit * 7
                                 Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                                 enabled: drawer.source.length > 0
                                 onClicked: {
                                     const record = drawer.app
                                     const src = drawer.source
+                                    const installedHere = drawer.sourceInstalled
                                     drawer.close()
-                                    if (record.installed)
+                                    if (installedHere)
                                         drawer.launchRequested(record, src)
                                     else
                                         drawer.detailRequested(record, src, true)

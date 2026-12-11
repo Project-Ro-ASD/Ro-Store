@@ -22,7 +22,7 @@ Item {
     signal backRequested()
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
     readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
@@ -167,7 +167,7 @@ Item {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Kirigami.Units.smallSpacing / 2
                         RowLayout {
                             spacing: RoTokens.spaceSm
                             Label { text: "Ro-ASD kataloğu"; font.bold: true }

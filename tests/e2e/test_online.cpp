@@ -5,6 +5,7 @@
 #include "E2eCommon.h"
 
 #include "InstalledRpmModel.h"
+#include "AppStreamPoolGuard.h"
 #include "FedoraPackageModel.h"
 #include "SoftwareHistoryModel.h"
 #include "SystemUpdateModel.h"
@@ -494,8 +495,19 @@ private slots:
         }
         // Gecikmiş loadFinished/GLib geri çağrıları serbest bırakılmış nesneye
         // gitseydi burada çökerdi; olay döngüsünü çalıştırarak bekle.
-        QTest::qWait(8000);
-        QVERIFY(true);
+        // Yükleme sürerken koparılan havuzlar bitince kendilerini silmeli; bitmiş havuzlar
+        // koparılıp sızdırılmamalı (izlenen canlı havuz sayısı sıfıra inmeli).
+        QVERIFY2(waitFor([]() { return AppStreamPoolGuard::livePoolCount() == 0; }, 120000),
+                 qPrintable(QStringLiteral("havuz sızıntısı: %1 canlı Pool")
+                                .arg(AppStreamPoolGuard::livePoolCount())));
+        // Yüklemenin BİTMESİNİ bekledikten sonra yok edilen modelde de sızıntı olmamalı.
+        {
+            auto *late = new FedoraPackageModel();
+            QTest::qWait(15000);
+            delete late;
+            QVERIFY2(waitFor([]() { return AppStreamPoolGuard::livePoolCount() == 0; }, 120000),
+                     qPrintable(QStringLiteral("geç yok etmede sızıntı: %1").arg(AppStreamPoolGuard::livePoolCount())));
+        }
 #endif
     }
 

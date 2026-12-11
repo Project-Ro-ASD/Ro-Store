@@ -65,7 +65,7 @@ Rectangle {
     }
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     ColumnLayout {
         anchors.fill: parent

@@ -23,6 +23,11 @@ Item {
     signal appRequested(var app)
     signal reloadRequested()
     signal categoryRequested(string category)
+    // Uygulama olmayan RPM paketleri (CLI araçları, kütüphaneler) dahil tüm paketlerde ara.
+    signal allPackagesRequested(string query)
+
+    // Arama sonucundaki RPM paket sayısı; -1: henüz bilinmiyor (sayı gösterilmez).
+    property int rpmSearchCount: -1
 
     readonly property bool searching: catalog ? catalog.searchText.length > 0 : false
     readonly property string category: catalog ? catalog.category : ""
@@ -34,7 +39,7 @@ Item {
     readonly property int tileHeight: Math.round(Kirigami.Units.gridUnit * 5.5)
     readonly property int tileMinWidth: Math.round(Kirigami.Units.gridUnit * 15)
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
 
@@ -204,6 +209,50 @@ Item {
                         text: page.searching
                               ? "“" + page.catalog.searchText + "” için tüm kaynaklarda"
                               : "Ro-ASD, Fedora ve Flathub'dan " + page.catalog.totalCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " uygulama"
+                    }
+                }
+
+                // Katalogda olmayan paketler: AppStream kaydı bulunmayan RPM'ler (komut satırı
+                // araçları, kütüphaneler) yalnız buradan aranır ve kurulur.
+                CardFrame {
+                    id: allPackages
+                    Layout.fillWidth: true
+                    visible: !page.empty && page.searching && page.catalog.searchText.length >= 2
+                    implicitHeight: allPackagesRow.implicitHeight + padding * 2
+                    RowLayout {
+                        id: allPackagesRow
+                        anchors.fill: parent
+                        spacing: RoTokens.spaceMd
+                        Kirigami.Icon {
+                            source: "package-x-generic"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                font.bold: true
+                                wrapMode: Text.WordWrap
+                                text: "Uygulama olmayan paketleri de ara"
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                color: page.secondaryText
+                                wrapMode: Text.WordWrap
+                                text: "Komut satırı araçları ve kütüphaneler gibi uygulama kaydı olmayan "
+                                      + "Fedora paketleri, depo ve mimari süzgeciyle."
+                            }
+                        }
+                        QQC2.Button {
+                            text: page.rpmSearchCount >= 0
+                                  ? "Tüm paketlerde ara (" + page.rpmSearchCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " RPM)"
+                                  : "Tüm paketlerde ara"
+                            icon.name: "edit-find"
+                            Accessible.name: text
+                            onClicked: page.allPackagesRequested(page.catalog.searchText)
+                        }
                     }
                 }
 
@@ -498,7 +547,8 @@ Item {
                 id: emptyNote
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: !page.empty && page.catalog.count === 0
-                text: "Bu filtrelere uyan uygulama yok."
+                text: page.searching ? "Bu aramaya uyan uygulama yok; yukarıdan tüm paketlerde arayabilirsiniz."
+                                     : "Bu filtrelere uyan uygulama yok."
                 color: page.secondaryText
             }
         }

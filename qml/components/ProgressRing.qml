@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
+import RoStore 1.0
 
 // Halka ilerleme göstergesi (Ro-Store imzası: simge etrafında halka).
 // Renkler Kirigami rollerinden gelir: dolu yay vurgu rengi, iz metin renginin %15'i.
@@ -11,11 +12,11 @@ Item {
     // 0..1 arası ilerleme.
     property real value: 0
     property bool indeterminate: false
-    property real lineWidth: 5
+    property real lineWidth: Math.round(Kirigami.Units.gridUnit * RoMix.ringLineRatio)
     property real spin: 0
 
-    implicitWidth: 64
-    implicitHeight: 64
+    implicitWidth: Kirigami.Units.gridUnit * 3.5
+    implicitHeight: Kirigami.Units.gridUnit * 3.5
 
     readonly property real radius: Math.max(0, (Math.min(width, height) - lineWidth) / 2)
 
@@ -38,7 +39,7 @@ Item {
 
         // İz (tam daire).
         ShapePath {
-            strokeColor: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+            strokeColor: Qt.alpha(Kirigami.Theme.textColor, RoMix.ringTrackAlpha)
             strokeWidth: ring.lineWidth
             fillColor: "transparent"
             PathAngleArc {

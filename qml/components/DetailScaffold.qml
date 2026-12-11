@@ -28,8 +28,6 @@ Item {
     property var links: []
     property var screenshots: []
     property string screenshotsEmptyText: "Bu uygulama için ekran görüntüsü yayınlanmamış."
-    // "Yönetilmez" notu (Steam/Lutris/AppImage/elle kurulu); boşsa gösterilmez.
-    property string managedNote: ""
     property var similarApps: []
     property var sources: []
     property string currentSource: ""
@@ -50,7 +48,7 @@ Item {
     readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
     readonly property bool wideColumns: width >= 860
     readonly property color secondaryColor: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
 
@@ -255,12 +253,6 @@ Item {
                         value: modelData[1]
                     }
                 }
-            }
-
-            // Yönetilmez notu
-            NoteBox {
-                Layout.fillWidth: true
-                text: scaffold.managedNote
             }
 
             ScreenshotGallery {

@@ -114,7 +114,7 @@ QQC2.AbstractButton {
 
     readonly property color bg: Kirigami.Theme.backgroundColor
     readonly property color fg: Kirigami.Theme.textColor
-    readonly property color secondary: Kirigami.ColorUtils.linearInterpolation(bg, fg, 0.72)
+    readonly property color secondary: Kirigami.ColorUtils.linearInterpolation(bg, fg, RoMix.mixSecondaryText)
 
     background: Rectangle {
         radius: RoTokens.radiusMd
@@ -146,8 +146,8 @@ QQC2.AbstractButton {
 
             // Simge etrafında halka.
             Item {
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 64
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 3.5
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 3.5
                 ProgressRing {
                     anchors.fill: parent
                     value: card.percent >= 0 ? card.percent / 100 : 0
@@ -155,8 +155,8 @@ QQC2.AbstractButton {
                 }
                 Kirigami.Icon {
                     anchors.centerIn: parent
-                    width: 36
-                    height: 36
+                    width: Kirigami.Units.iconSizes.large
+                    height: Kirigami.Units.iconSizes.large
                     source: card.flatpakActive ? "flatpak-discover" : "package-x-generic"
                     fallback: "package-x-generic"
                 }

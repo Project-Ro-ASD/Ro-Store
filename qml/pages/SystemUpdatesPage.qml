@@ -29,7 +29,7 @@ Item {
     property bool showAdvancedTools: false
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
 
@@ -290,7 +290,7 @@ Item {
                 spacing: RoTokens.spaceMd
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Kirigami.Units.smallSpacing / 2
                     Kirigami.Heading {
                         level: 1
                         text: "Güncellemeler"
@@ -547,7 +547,7 @@ Item {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Kirigami.Units.smallSpacing / 2
                         Label {
                             text: page.pendingCount > 0 ? page.pendingCount + " güncelleme hazır" : "Sistem güncel"
                             font.bold: true
@@ -650,7 +650,7 @@ Item {
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 2
+                                spacing: Kirigami.Units.smallSpacing / 2
                                 Label {
                                     Layout.fillWidth: true
                                     text: appRow.modelData.app.name
@@ -729,7 +729,7 @@ Item {
                                         Layout.preferredHeight: Layout.preferredWidth
                                         radius: RoTokens.radiusSm
                                         color: Kirigami.ColorUtils.linearInterpolation(
-                                            Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.16)
+                                            Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, RoMix.mixTint)
                                         Kirigami.Icon {
                                             anchors.centerIn: parent
                                             width: Kirigami.Units.iconSizes.smallMedium
@@ -835,7 +835,7 @@ Item {
                         Tag { text: "FP"; kind: "accent" }
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: Kirigami.Units.smallSpacing / 2
                             Label {
                                 Layout.fillWidth: true
                                 font.bold: true

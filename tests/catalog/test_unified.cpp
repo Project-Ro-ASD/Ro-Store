@@ -184,6 +184,36 @@ private slots:
         QCOMPARE(model.installedCount(), 0);
     }
 
+    // Birleşik kayıtta sürüm ve kurulu durumu kaynak başına tutulur (sahte "Güncelle" ve
+    // yanlış "Aç" düğmesi önlenir).
+    void versionsAndInstalledAreKeptPerSource()
+    {
+        UnifiedCatalogModel model;
+        UnifiedEntry rpm = entry("org.example.Tool", "Araç", {}, "arac");
+        rpm.version = "1.2.3";
+        UnifiedEntry flat = entry("org.example.Tool", "Araç", {});
+        flat.version = "9.9";
+        model.setSourceEntries("fedora", {rpm});
+        model.setSourceEntries("flathub", {flat});
+        // Yalnız Flatpak kurulu; RPM kurulu değil.
+        model.setInstalledMarkers({}, {}, {"org.example.Tool"});
+        const QVariantMap app = model.get(0);
+        QCOMPARE(app.value("version").toString(), QString("1.2.3"));
+        const QVariantMap versions = app.value("versions").toMap();
+        QCOMPARE(versions.value("fedora").toString(), QString("1.2.3"));
+        QCOMPARE(versions.value("flathub").toString(), QString("9.9"));
+        QCOMPARE(versions.value("roasd").toString(), QString());
+        const QVariantMap installed = app.value("installedBySource").toMap();
+        QVERIFY(installed.value("flathub").toBool());
+        QVERIFY(!installed.value("fedora").toBool());
+        QVERIFY(app.value("installed").toBool());   // genel bayrak: herhangi bir kaynakta kurulu
+        // Yalnız RPM kurulu: Flatpak kurulu sayılmaz.
+        model.setInstalledMarkers({"arac"}, {}, {});
+        const QVariantMap onlyRpm = model.get(0).value("installedBySource").toMap();
+        QVERIFY(onlyRpm.value("fedora").toBool());
+        QVERIFY(!onlyRpm.value("flathub").toBool());
+    }
+
     void sorting()
     {
         UnifiedCatalogModel model;

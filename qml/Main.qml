@@ -17,10 +17,19 @@ ApplicationWindow {
     ThemePalette {
         id: themePalette
     }
-    width: 1000
-    height: 650
+    // Varsayılan pencere: yazı tipi ölçeğine uyar (gridUnit 18 px iken ~1008 x 648).
+    width: Kirigami.Units.gridUnit * 56
+    height: Kirigami.Units.gridUnit * 36
     visible: true
     title: "Ro-Store"
+    // QA modu (herhangi bir --qa-* bayrağı): dnf/flatpak/pkexec değişiklik işlemleri arka uçta
+    // engellenir (src/QaMode.h). Engellenen her istek burada görünür iletiyle bildirilir.
+    property bool qaMode: false
+    property string qaBlockedMessage: ""
+    onQaBlockedMessageChanged: {
+        if (qaBlockedMessage.length > 0)
+            qaToastTimer.restart()
+    }
     property bool qaSafetyBannerPreview: false
     property bool qaInstalledPreview: false
     property bool qaHistoryPreview: false
@@ -266,6 +275,17 @@ ApplicationWindow {
     readonly property var qaShots: ["file:///out/asama2-acik-ana.png", "file:///out/asama2-koyu-kesfet.png",
                                     "file:///out/asama2-acik-kategori.png"]
 
+    // dnf5'in bildirdiği bekleyen RPM güncellemesi (yoksa ""). Liste henüz denetlenmediyse boştur.
+    function pendingRpmUpdate(pkg) {
+        if (!pkg || pkg.length === 0)
+            return ""
+        const list = backgroundUpdates.items()
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].name === pkg)
+                return list[i].version
+        return ""
+    }
+
     // Birleşik katalog kaydından ayrıntı sayfasını açar. source boşsa Ro-ASD > Fedora > Flathub.
     function openUnifiedDetail(app, source, autoInstall, homeLabel) {
         const src = source && app.sources.indexOf(source) >= 0 ? source : root.preferredSource(app)
@@ -282,15 +302,24 @@ ApplicationWindow {
         if (src === "roasd" || src === "fedora") {
             const ro = src === "roasd"
             const pkg = ro ? app.roPackage : app.rpmPackage
+            // Sürüm KAYNAK BAŞINA: başka kaynağın sürümü güncelleme kararına karışmaz.
+            const srcVersion = (app.versions && app.versions[src]) || ""
+            // Fedora RPM'de güncelleme kararını dnf5 verir (bekleyen güncelleme listesi);
+            // AppStream sürüm dizesi RPM sürümüyle karşılaştırılmaz.
+            const pending = ro ? "" : root.pendingRpmUpdate(pkg)
             const meta = pkg.length > 0 ? fedoraCatalog.appStreamDetails(pkg) : {}
             const props = Object.assign({
                 appName: app.name,
                 summaryText: app.summary,
                 descriptionText: app.description || app.summary,
                 categoryText: app.categoryName || (ro ? "Ro-ASD" : "Fedora RPM"),
-                versionText: app.version,
+                versionText: pending.length > 0 ? pending : srcVersion,
+                versionIsPendingUpdate: !ro,
+                pendingUpdateVersion: pending,
                 packageName: pkg,
-                packageRepository: ro ? "ro-asd" : "fedora",
+                // "ro-asd" yalnız Ro-ASD kaynağıdır; Fedora kaynağında depo kısıtı yoktur (boş kimlik:
+                // updates ve üçüncü taraf depolar da kullanılır).
+                packageRepository: ro ? "ro-asd" : "",
                 iconUrl: app.iconUrl,
                 screenshotUrls: root.qaFakeCatalog ? root.qaShots : (meta.screenshots || []),
                 licenseText: meta.license || "",
@@ -302,7 +331,8 @@ ApplicationWindow {
             const row = flatpakManager.catalogApp("user", "flathub", app.flatpakId)
             const props = Object.assign({
                 appData: row && row.id ? row : { id: app.flatpakId, name: app.name, scope: "user",
-                                                 origin: "flathub", version: app.version },
+                                                 origin: "flathub",
+                                                 version: (app.versions && app.versions.flathub) || "" },
                 categoryName: app.categoryName || ""
             }, common)
             if (root.qaFakeCatalog) {
@@ -368,7 +398,7 @@ ApplicationWindow {
             return
         }
         stackView.push(detailPageComponent, {
-            appName: app.name, packageName: app.packageName, packageRepository: "fedora",
+            appName: app.name, packageName: app.packageName, packageRepository: "",
             categoryText: "Fedora RPM", summaryText: "", descriptionText: "",
             versionText: "", iconUrl: "", homeLabel: "Ana sayfa"
         })
@@ -568,18 +598,18 @@ ApplicationWindow {
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: RoTokens.spaceMd
                 ThemedActionButton {
                     text: "Vazgeç"
                     Layout.fillWidth: true
-                    Layout.minimumHeight: 42
+                    Layout.minimumHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: transactionApproval.close()
                 }
                 ThemedActionButton {
                     text: "Onayla ve uygula"
                     accented: true
                     Layout.fillWidth: true
-                    Layout.minimumHeight: 42
+                    Layout.minimumHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: {
                         if (!root.pendingConfirmation)
                             return
@@ -621,6 +651,25 @@ ApplicationWindow {
 
     SystemUpdateModel {
         id: backgroundUpdates
+    }
+
+    // Keşfet aramasındaki "Tüm paketlerde ara (N RPM)" sayısı için ayrı, hafif sorgu modeli.
+    // QA sahte katalogunda gerçek dnf sorgusu çalışmaz.
+    FedoraPackageModel {
+        id: rpmSearchModel
+    }
+    Timer {
+        id: rpmSearchDebounce
+        interval: 700
+        onTriggered: {
+            const query = unifiedCatalog.searchText
+            if (query.length >= 2 && !root.qaFakeCatalog)
+                rpmSearchModel.search(query)
+        }
+    }
+    Connections {
+        target: unifiedCatalog
+        function onSearchTextChanged() { rpmSearchDebounce.restart() }
     }
 
     // Kenar çubuğundaki "Kurulu" sayısı için.
@@ -807,6 +856,36 @@ ApplicationWindow {
         }
     }
 
+    // QA modunda engellenen işlem iletisi (birkaç saniye görünür).
+    Rectangle {
+        id: qaToast
+        visible: root.qaBlockedMessage.length > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: RoTokens.spaceXl
+        width: Math.min(parent.width - RoTokens.spaceXl * 2, qaToastLabel.implicitWidth + RoTokens.spaceXl * 2)
+        height: qaToastLabel.implicitHeight + RoTokens.spaceMd * 2
+        radius: RoTokens.radiusMd
+        z: 110
+        color: Kirigami.Theme.neutralBackgroundColor
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: root.qaBlockedMessage
+        Label {
+            id: qaToastLabel
+            anchors.centerIn: parent
+            width: parent.width - RoTokens.spaceXl * 2
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: root.qaBlockedMessage
+            color: Kirigami.Theme.neutralTextColor
+        }
+    }
+    Timer {
+        id: qaToastTimer
+        interval: 6000
+        onTriggered: root.qaBlockedMessage = ""
+    }
+
     // Uygulama kabuğu: solda kalıcı kenar çubuğu, sağda üst çubuk + sayfa yığını.
     // Dar pencerede kenar çubuğu gizlenir ve modal çekmecede açılır.
     Item {
@@ -823,7 +902,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
-            width: 256
+            width: Kirigami.Units.gridUnit * 14
             currentSection: root.currentSection
             currentCategory: root.currentCategory
             categories: root.sidebarCategories
@@ -1004,8 +1083,17 @@ ApplicationWindow {
         ExplorePage {
             catalog: unifiedCatalog
             roCatalog: catalogModel
+            // N RPM: arama sonucu sayısı yalnız sorgu eşleşince gösterilir (eski sonuç yanıltmasın).
+            rpmSearchCount: root.qaFakeCatalog ? 1284
+                : (rpmSearchModel.activeQuery.length > 0
+                   && rpmSearchModel.activeQuery === unifiedCatalog.searchText
+                   && !rpmSearchModel.loading && rpmSearchModel.error.length === 0
+                   ? rpmSearchModel.totalResults : -1)
             onAppRequested: function(app) { root.openPreview(app) }
             onCategoryRequested: function(category) { root.openExplore(category, "") }
+            onAllPackagesRequested: function(query) {
+                stackView.push(fedoraCatalogComponent, {initialQuery: query})
+            }
             onReloadRequested: catalogModel.loadChannel("beta")
         }
     }
@@ -1016,12 +1104,14 @@ ApplicationWindow {
         DownloadsPage {
             packageTransactionManager: transactionManager
             onPackageRequested: function(tx) {
-                var fedoraRepo = tx.repositoryId && tx.repositoryId !== "ro-asd-beta"
+                // Ro-ASD yalnız "ro-asd-beta" depo kimliğiyle gelir; Fedora işlemlerinde kimlik boş
+                // (kısıtsız) ya da gerçek depo kimliğidir.
+                var fedoraRepo = tx.repositoryId !== "ro-asd-beta"
                 stackView.push(detailPageComponent, {
                     appName: tx.packageName,
                     packageName: tx.packageName,
                     initialTransaction: tx,
-                    packageRepository: fedoraRepo ? tx.repositoryId : "ro-asd",
+                    packageRepository: fedoraRepo ? (tx.repositoryId || "") : "ro-asd",
                     categoryText: fedoraRepo ? "Fedora RPM" : "Ro-ASD",
                     summaryText: "",
                     descriptionText: "",
@@ -1077,6 +1167,7 @@ ApplicationWindow {
             id: flatpakDetail
             flatpak: flatpakManager
             onBackRequested: stackView.pop()
+            onRecoveryRequested: stackView.push(flatpakPageComponent)
             onHomeRequested: root.detailHome(homeLabel)
             onCategoryRequested: function(key) { root.openExplore(key, "") }
             onSimilarRequested: function(app) { root.openPreview(app) }

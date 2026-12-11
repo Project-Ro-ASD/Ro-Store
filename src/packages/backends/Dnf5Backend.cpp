@@ -1,4 +1,5 @@
 #include "Dnf5Backend.h"
+#include "QaMode.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -1837,6 +1838,14 @@ void Dnf5Backend::executeResolvedTransaction(
     bool offline
 )
 {
+    // QA modunda dnf5 işlemi asla yürütülmez (ikinci savunma hattı; yönetici de reddeder).
+    if (QaMode::rejectMutation("Dnf5Backend::executeResolvedTransaction")) {
+        const QString error = QaMode::message();
+        setLastError(error);
+        emit transactionExecutionFailed(error);
+        return;
+    }
+
     if (!sessionOpen()) {
         const QString error =
             QStringLiteral("DNF5 oturumu açık değil.");

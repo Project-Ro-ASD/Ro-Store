@@ -1,4 +1,5 @@
 #include "FlatpakManager.h"
+#include "QaMode.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -243,6 +244,7 @@ bool FlatpakManager::isRemoteEnabled(const QString &scope, const QString &remote
     return false;
 }
 void FlatpakManager::setRemoteEnabled(const QString &scope, const QString &remote, bool enabled) {
+    if (QaMode::rejectMutation("FlatpakManager::setRemoteEnabled")) return;
     if (!m_available || !safeScope(scope) || !safeRemote(remote)
         || m_busy || m_loading || m_process || m_remoteMutationRunning || m_outcomeUnknown) return;
     if (!hasRemote(scope, remote)) {
@@ -353,6 +355,10 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
     // v0.7.0 release gate: only user-scoped, Flathub app installs/removals
     // and user Flathub remote-add are enabled. Do not allow internal or QML
     // callers to bypass the release restriction.
+    if (QaMode::rejectMutation("FlatpakManager::startMutation")) {
+        fail(QaMode::message());
+        return false;
+    }
     if (scope != QStringLiteral("user")
         || (kind != QStringLiteral("install") && kind != QStringLiteral("uninstall")
             && kind != QStringLiteral("add-flathub"))) {
@@ -418,9 +424,17 @@ void FlatpakManager::install(const QString &scope, const QString &remote, const 
     if (isInstalled(scope, id)) {
         fail(QStringLiteral("Uygulama bu kapsamda zaten kurulu. Yeniden kurma işlemi başlatılmadı.")); return;
     }
+    // Çoklu eşleşme sorusu çıkmasın diye dal biliniyorsa tam ref verilir
+    // (app/<kimlik>//<dal>; mimari boş = sistem varsayılanı). Dal güvenli
+    // karakterlerden oluşmuyorsa yalnız kimlik kullanılır.
+    QString target = id;
+    const QString branch = catalogApp(scope, remote, id).value(QStringLiteral("branch")).toString();
+    static const QRegularExpression safeBranch(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
+    if (safeBranch.match(branch).hasMatch())
+        target = QStringLiteral("app/") + id + QStringLiteral("//") + branch;
     startMutation(QStringLiteral("install"), scope, id,
                   {scoped(scope), QStringLiteral("install"), QStringLiteral("--noninteractive"),
-                   QStringLiteral("--assumeyes"), remote, id});
+                   QStringLiteral("--assumeyes"), remote, target});
 }
 void FlatpakManager::uninstall(const QString &scope, const QString &id) {
     if (scope != QStringLiteral("user")) {
@@ -499,9 +513,14 @@ void FlatpakManager::runTask(const Task &task) {
     m_process = process;
     process->setProgram(m_program);
     QStringList arguments = task.args;
-    // Kurulumda yüzde için sahte terminal kullan; --noninteractive terminalde
-    // bile ilerleme çubuğunu kapattığından yalnız bu durumda çıkarılır
-    // (onaylar --assumeyes ile verilir). Pty açılamazsa eski boru yoluna dönülür.
+    // Kurulumda yüzde için stdout/stderr sahte terminale (pty) bağlanır;
+    // --noninteractive terminalde bile ilerleme çubuğunu kapattığından yalnız bu
+    // durumda çıkarılır (onaylar --assumeyes ile verilir). stdin HER ZAMAN
+    // /dev/null'dır: flatpak soru sorarsa (çoklu eşleşme, parola) EOF alır ya da
+    // aşağıdaki istem algılayıcı süreci keser; sonsuza dek beklemez. Yeni oturum
+    // (setsid) ve denetim terminali kullanılmaz; ilerleme çıktısı yalnız stdout'un
+    // tty olmasına bakar (gerçek flatpak ile doğrulandı). Pty açılamazsa eski
+    // boru yoluna dönülür.
     int ptySlave = -1;
     m_ptyMaster = -1;
     m_ptyTail.clear();
@@ -509,6 +528,8 @@ void FlatpakManager::runTask(const Task &task) {
     m_ptyLastFrame.clear();
     m_ptyDecoder = QStringDecoder(QStringDecoder::Utf8);
     m_stepWeights.clear();
+    m_abortReason.clear();
+    process->setStandardInputFile(QProcess::nullDevice());
     if (task.mutation && task.kind == QStringLiteral("install")
         && openPtyPair(m_ptyMaster, ptySlave)) {
         arguments.removeAll(QStringLiteral("--noninteractive"));
@@ -516,31 +537,36 @@ void FlatpakManager::runTask(const Task &task) {
         const QString term = env.value(QStringLiteral("TERM"));
         if (term.isEmpty() || term == QStringLiteral("dumb"))
             env.insert(QStringLiteral("TERM"), QStringLiteral("xterm-256color"));
+        // İlerleme ve plan metni yerelden bağımsız ayrıştırılsın.
+        env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        env.insert(QStringLiteral("LANGUAGE"), QStringLiteral("C"));
         process->setProcessEnvironment(env);
         process->setChildProcessModifier([ptySlave]() {
-            // Çocukta: yeni oturum, denetim terminali ve 0/1/2 = pty.
-            ::setsid();
-            ::ioctl(ptySlave, TIOCSCTTY, 0);
-            ::dup2(ptySlave, 0);
+            // Çocukta: yalnız 1/2 = pty (stdin QProcess tarafından /dev/null).
             ::dup2(ptySlave, 1);
             ::dup2(ptySlave, 2);
         });
         // Ana uç, süreç nesnesi silinene dek açık kalır: yönetici yok edilse bile
-        // (süreç ayrılırsa) flatpak SIGHUP almaz ve boru dolup takılmaz.
+        // (süreç ayrılırsa) boru dolup takılmaz.
         const int master = m_ptyMaster;
         QObject::connect(process, &QObject::destroyed, [master]() { ::close(master); });
         auto *notifier = new QSocketNotifier(master, QSocketNotifier::Read, process);
+        m_ptyNotifier = notifier;
         connect(notifier, &QSocketNotifier::activated, process,
-                [self = QPointer<FlatpakManager>(this), process, master]() {
+                [self = QPointer<FlatpakManager>(this), process, master, notifier]() {
             if (self && self->m_process == process) {
                 self->consumeOutput(process);
                 return;
             }
             char sink[4096];   // yönetici gitti: çıktıyı at, süreç engellenmesin
-            while (::read(master, sink, sizeof(sink)) > 0) {}
+            for (;;) {
+                const ssize_t n = ::read(master, sink, sizeof(sink));
+                if (n > 0) continue;
+                if (n < 0 && errno == EAGAIN) break;
+                notifier->setEnabled(false);   // EOF/EIO: seviye tetiklemeli meşgul döngüyü önle
+                break;
+            }
         });
-    } else {
-        process->setStandardInputFile(QProcess::nullDevice());
     }
     process->setArguments(arguments);
     process->setProcessChannelMode(QProcess::MergedChannels);
@@ -563,6 +589,19 @@ void FlatpakManager::runTask(const Task &task) {
         });
         timer->start(task.timeoutMs);
     }
+    if (task.mutation) {
+        // Güvenlik zaman aşımı: ağ ya da bir istem yüzünden süreç sonsuza dek
+        // sürmesin. Kesilirse sonuç belirsiz sayılır, güvenlik kaydı korunur.
+        auto *timer = new QTimer(process);
+        m_timer = timer;
+        timer->setSingleShot(true);
+        connect(timer, &QTimer::timeout, process, [this, process]() {
+            if (process->state() == QProcess::NotRunning) return;
+            m_abortReason = QStringLiteral("Flatpak işlemi zaman aşımına uğradı ve durduruldu.");
+            process->kill();
+        });
+        timer->start(m_mutationTimeoutMs);
+    }
     process->start();
     if (ptySlave >= 0)
         ::close(ptySlave);   // çocuk kendi kopyasını aldı; ana uç EIO ile bitişi görebilsin
@@ -574,7 +613,12 @@ QByteArray FlatpakManager::readPty()
     for (;;) {
         const ssize_t n = ::read(m_ptyMaster, buffer, sizeof(buffer));
         if (n > 0) { data.append(buffer, n); continue; }
-        break;   // 0, EAGAIN ya da EIO (bağımlı uç kapandı)
+        // 0 ya da EIO: bağımlı uç kapandı. Bildirici seviye tetiklemeli olduğundan
+        // devre dışı bırakılmazsa olay döngüsü meşgul döngüye girer. EAGAIN: veri yok.
+        if (n == 0 || errno != EAGAIN) {
+            if (m_ptyNotifier) m_ptyNotifier->setEnabled(false);
+        }
+        break;
     }
     // flatpak imleç konumu sorar (ESC[6n); yanıtlanmazsa bekleyebilir.
     const QByteArray query("\x1b[6n");
@@ -628,7 +672,8 @@ void FlatpakManager::updateInstallProgress()
 {
     QString tail = QString::fromUtf8(m_ptyTail);
     tail.remove(terminalEscapes());
-    static const QRegularExpression frame(QStringLiteral("Installing(?: (\\d+)/(\\d+))?\\D*?(\\d{1,3})%"));
+    // Yerelden bağımsız: "<i>/<N>… <çubuk> <yüzde>%" (başlık sözcüğü aranmaz).
+    static const QRegularExpression frame(QStringLiteral("(?:(\\d+)/(\\d+))?[^0-9%\\r\\n]*?(\\d{1,3})%"));
     QRegularExpressionMatch last;
     auto it = frame.globalMatch(tail);
     while (it.hasNext()) last = it.next();
@@ -668,6 +713,22 @@ void FlatpakManager::consumeOutput(QProcess *process) {
         // short labels and truncates at 1024 characters, so do not use it here.
         m_operationLog = QString::fromUtf8(m_capture.right(12000));
         m_operationLog.remove(QRegularExpression(QStringLiteral("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]")));
+        // İstem algılama: stdin /dev/null olsa da flatpak bir soru/parola isterse
+            // süreç beklemesin; kesilir ve anlamlı hata verilir.
+        {
+            QString probe = pty ? QString::fromUtf8((m_ptyTail + raw).right(600))
+                                : QString::fromUtf8(m_capture.right(600));
+            probe.remove(terminalEscapes());
+            static const QRegularExpression prompt(QStringLiteral(
+                "\\(0 to abort\\)|Which do you want to use|[Pp]assword\\s*:|\\[[Yy]/[Nn]\\]|\\[[Nn]/[Yy]\\]|Authentication is required"));
+            if (m_abortReason.isEmpty() && prompt.match(probe).hasMatch()
+                && process->state() != QProcess::NotRunning) {
+                m_abortReason = QStringLiteral(
+                    "Flatpak etkileşimli bir soru sordu (çoklu eşleşme ya da parola); işlem iptal edildi. "
+                    "Uygulamayı terminalden 'flatpak install' ile kurmayı deneyin.");
+                process->kill();
+            }
+        }
         if (pty) {
             m_ptyTail = (m_ptyTail + raw).right(2048);
             updateInstallProgress();
@@ -715,7 +776,13 @@ void FlatpakManager::finishTask(QProcess *process, int code, QProcess::ExitStatu
         // Always re-check actual installed/source state before clearing the journal.
         m_message = successful
             ? QStringLiteral("Flatpak komutu tamamlandı; sonuç doğrulaması gerekiyor.")
-            : QStringLiteral("Flatpak işlem sonucu belirsiz veya başarısız. Güvenlik kilidi korundu.");
+            : (m_abortReason.isEmpty()
+                   ? QStringLiteral("Flatpak işlem sonucu belirsiz veya başarısız. Güvenlik kilidi korundu.")
+                   : m_abortReason + QStringLiteral(" Güvenlik kilidi korundu."));
+        if (!m_abortReason.isEmpty()) {
+            appendOperationLog(m_abortReason);
+            m_operationStage = m_abortReason;
+        }
         m_outcomeUnknown = true;
         releaseLock();
         emit changed();

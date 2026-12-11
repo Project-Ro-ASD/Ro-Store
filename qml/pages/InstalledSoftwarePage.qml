@@ -31,7 +31,7 @@ Item {
     readonly property int tileHeight: Math.round(Kirigami.Units.gridUnit * 5.5)
     readonly property int tileMinWidth: Math.round(Kirigami.Units.gridUnit * 15)
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     property int rpmRevision: 0
     Connections {
@@ -111,7 +111,7 @@ Item {
                 spacing: RoTokens.spaceMd
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Kirigami.Units.smallSpacing / 2
                     Kirigami.Heading {
                         level: 1
                         text: "Kurulu uygulamalar"

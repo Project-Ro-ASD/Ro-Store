@@ -17,6 +17,7 @@
 #include <QUrl>
 
 #include "TrayController.h"
+#include "QaMode.h"
 #include "CatalogModel.h"
 #include "FedoraPackageModel.h"
 #include "UnifiedCatalogModel.h"
@@ -122,6 +123,14 @@ int main(int argc, char *argv[])
         }
         return checkImageWithQt(args.at(qaIndex + 1));
     }
+    // Herhangi bir --qa-* bayrağı: sistemi değiştiren tüm işlemler (dnf/flatpak/pkexec)
+    // merkezi kapıda engellenir. Üretimde bayrak yoktur; kapı etkisizdir.
+    for (const QString &arg : args) {
+        if (arg.startsWith(QStringLiteral("--qa-"))) {
+            QaMode::setEnabled(true);
+            break;
+        }
+    }
     app.setQuitOnLastWindowClosed(false);
 
     TrayController trayController;
@@ -184,6 +193,7 @@ int main(int argc, char *argv[])
     // Explicit QA-only UI preview: never creates a DNF5 transaction or
     // touches the persistent recovery journal.
     QVariantMap initialProperties{
+        {QStringLiteral("qaMode"), QaMode::enabled()},
         {QStringLiteral("qaSafetyBannerPreview"),
          app.arguments().contains(QStringLiteral("--qa-safety-banner"))},
         {QStringLiteral("qaInstalledPreview"),
@@ -267,6 +277,14 @@ int main(int argc, char *argv[])
     );
 
     engine.loadFromModule("RoStore", "Main");
+    // Engellenen her değişiklik girişimi arayüzde görünür ileti olarak gösterilir.
+    QaMode::setBlockedHandler([&engine](const QString &message) {
+        if (engine.rootObjects().isEmpty())
+            return;
+        QObject *root = engine.rootObjects().constFirst();
+        root->setProperty("qaBlockedMessage", QString());
+        root->setProperty("qaBlockedMessage", message);
+    });
 
     const int screenshotIndex = args.indexOf(QStringLiteral("--qa-screenshot"));
     if (screenshotIndex >= 0 && screenshotIndex + 1 < args.size()) {

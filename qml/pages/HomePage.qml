@@ -33,7 +33,7 @@ Item {
 
     readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
     readonly property bool catalogReady: catalog ? catalog.totalCount > 0 : false
@@ -393,7 +393,7 @@ Item {
                                 QQC2.Button {
                                     Layout.topMargin: RoTokens.spaceSm
                                     highlighted: true
-                                    text: slide.isApp ? (slide.app.installed ? "Aç" : "İncele") : "Keşfet'e git"
+                                    text: slide.isApp ? "İncele" : "Keşfet'e git"
                                     onClicked: {
                                         if (slide.isApp)
                                             page.appRequested(slide.app)

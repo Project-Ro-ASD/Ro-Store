@@ -97,6 +97,11 @@ public:
     // Bir kaynağın kayıtlarını tümüyle değiştirir ve birleşik listeyi yeniden kurar.
     void setSourceEntries(const QString &source, const QVector<UnifiedEntry> &entries);
     // Kurulu işaretleri: RPM paket adları ve uygulama kimlikleri (AppStream/Flatpak).
+    // flatpakIds verilirse Flatpak kurulu durumu yalnız ondan, RPM kurulu durumu yalnız
+    // paket adlarından hesaplanır (kaynaklar arası karışmaz). Verilmezse (eski çağrı)
+    // appIds her iki tür için kullanılır.
+    void setInstalledMarkers(const QSet<QString> &rpmPackages, const QSet<QString> &appIds,
+                             const QSet<QString> &flatpakIds);
     void setInstalledMarkers(const QSet<QString> &rpmPackages, const QSet<QString> &appIds);
 
     Q_INVOKABLE QVariantMap get(int row) const;
@@ -146,7 +151,15 @@ private:
         QString description;
         QString developer;
         QString iconUrl;
-        QString version;
+        QString version;       // ilk dolu sürüm (yalnız genel gösterim; karar vermek için kullanılmaz)
+        // Sürüm ve kurulu durumu KAYNAK BAŞINA tutulur: birleşik kayıtta bir kaynağın
+        // sürümü ötekinin güncelleme/kurulu kararında kullanılmaz.
+        QString roVersion;
+        QString rpmVersion;
+        QString flatpakVersion;
+        bool roInstalled = false;
+        bool rpmInstalled = false;
+        bool flatpakInstalled = false;
         QString date;
         QString category;
         QString subcategory;
@@ -165,6 +178,7 @@ private:
     static QString normalizedId(const QString &id);
     void rebuild();
     bool isInstalled(const App &app) const;
+    void applySourceInstalled(App &app) const;
     void refreshInstalledFlags();
     void applyView();
     bool matches(const App &app) const;
@@ -176,6 +190,7 @@ private:
     QVector<int> m_view;
     QSet<QString> m_installedRpm;
     QSet<QString> m_installedIds;
+    QSet<QString> m_installedFlatpak;
     QVariantList m_categoryList;
     QVariantMap m_sourceCounts;
     QHash<QString, int> m_categoryCounts;

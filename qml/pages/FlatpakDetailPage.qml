@@ -8,6 +8,8 @@ import "../components"
 Item {
     id: page
     signal backRequested()
+    // Güvenlik kilidi etkinse kurtarma denetimi Flatpak ekranında tamamlanır.
+    signal recoveryRequested()
     signal homeRequested()
     signal categoryRequested(string key)
     signal similarRequested(var app)
@@ -92,7 +94,7 @@ Item {
         return ""
     }
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     ThemeMetrics { id: metrics }
 
@@ -344,6 +346,13 @@ Item {
                 text: page.flatpak && page.flatpak.outcomeUnknown
                       ? "Güvenlik kilidi etkin. Önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
                       : ""
+            },
+            Button {
+                visible: page.flatpak && page.flatpak.outcomeUnknown
+                text: "Flatpak ekranını aç"
+                icon.name: "go-next"
+                Accessible.name: "Kurtarma denetimi için Flatpak ekranını aç"
+                onClicked: page.recoveryRequested()
             },
             NoteBox {
                 Layout.fillWidth: true

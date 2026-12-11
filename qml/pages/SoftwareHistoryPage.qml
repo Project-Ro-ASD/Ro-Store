@@ -21,7 +21,7 @@ Item {
     SoftwareHistoryModel { id: history }
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
     readonly property int sideMargin: width < 640 ? RoTokens.spaceLg : RoTokens.spaceXl
@@ -239,7 +239,7 @@ Item {
                             height: width
                             radius: width / 2
                             color: Kirigami.ColorUtils.linearInterpolation(
-                                Kirigami.Theme.backgroundColor, entry.info[1], 0.18)
+                                Kirigami.Theme.backgroundColor, entry.info[1], RoMix.mixTintStrong)
                             Kirigami.Icon {
                                 anchors.centerIn: parent
                                 width: Kirigami.Units.iconSizes.small
@@ -281,7 +281,7 @@ Item {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: RoTokens.spaceSm
-                                    spacing: 2
+                                    spacing: Kirigami.Units.smallSpacing / 2
                                     Label {
                                         Layout.fillWidth: true
                                         text: entry.modelData.title

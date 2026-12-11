@@ -18,7 +18,7 @@ Rectangle {
     radius: RoTokens.radiusMd
     color: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor,
-        warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor, 0.16)
+        warning ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor, RoMix.mixTint)
 
     RowLayout {
         id: row

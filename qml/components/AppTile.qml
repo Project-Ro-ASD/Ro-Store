@@ -32,7 +32,7 @@ QQC2.AbstractButton {
     Accessible.description: summary
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     background: Rectangle {
         radius: RoTokens.radiusMd
@@ -95,7 +95,7 @@ QQC2.AbstractButton {
             anchors.right: parent.right
             anchors.rightMargin: RoTokens.spaceMd
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+            spacing: Kirigami.Units.smallSpacing / 2
 
             Item {
                 width: parent.width

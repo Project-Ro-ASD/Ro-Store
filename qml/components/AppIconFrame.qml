@@ -51,6 +51,6 @@ Item {
         font.bold: true
         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2.2
         color: Kirigami.ColorUtils.linearInterpolation(
-            Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+            Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     }
 }

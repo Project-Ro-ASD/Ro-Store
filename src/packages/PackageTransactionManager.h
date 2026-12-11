@@ -174,6 +174,7 @@ private:
     bool m_downloadOnlyPhase = false;
     int m_rpmCompletedActions = 0;     // RPM aşamasında tamamlanan paket işlemleri
     QString m_rpmCurrentNevra;
+    QString m_rpmCurrentKey;           // "nevra#eylem": aynı NEVRA'nın kurulum ve temizliğini ayırır
     QProcess *m_controlledDownload = nullptr;
     QTimer *m_downloadProgressTimer = nullptr;
     std::unique_ptr<QTemporaryDir> m_downloadDirectory;

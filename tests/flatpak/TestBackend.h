@@ -1,6 +1,7 @@
 #pragma once
 
 #include "flatpak/FlatpakManager.h"
+#include "QaMode.h"
 #include "FakeCoordinator.h"
 
 #include <QCoreApplication>
@@ -178,6 +179,129 @@ private slots:
         // Günlük kaçış dizisi ya da ilerleme karesi çöpü içermemeli, ama boş da olmamalı.
         QVERIFY(!manager.operationLog().contains(QChar(0x1b)));
         QVERIFY2(manager.operationLog().contains(QStringLiteral("Installing 2/2")), qPrintable(manager.operationLog()));
+    }
+
+    // QA modunda hiçbir değişiklik işlemi başlamaz (merkezi kapı); mod kapanınca normale döner.
+    void qaModeBlocksMutations()
+    {
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        readInventory(manager);
+        readCatalog(manager);
+        QString shown;
+        QaMode::setBlockedHandler([&shown](const QString &message) { shown = message; });
+        QaMode::setEnabled(true);
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QaMode::setEnabled(false);
+        QaMode::setBlockedHandler({});
+        QVERIFY(!manager.busy());
+        QVERIFY(!QFile::exists(m_state));
+        QVERIFY(!QFile::exists(m_journal));
+        QCOMPARE(shown, QStringLiteral("QA modu: işlem devre dışı"));
+        // Mod kapalıyken aynı istek çalışır.
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        QVERIFY(QFile::exists(m_state));
+    }
+
+    // Türkçe yerelde flatpak "Kuruluyor i/N…" yazar; ayrıştırıcı yerelden bağımsız olmalı.
+    void turkishProgressFramesAreParsed()
+    {
+        qputenv("RO_STORE_TEST_MODE", "pty-turkish-always");
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        readInventory(manager);
+        readCatalog(manager);
+        QList<int> seen;
+        connect(&manager, &FlatpakManager::changed, &manager, [&]() {
+            if (manager.busy() && manager.progressAvailable())
+                seen << manager.operationProgress();
+        });
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        QVERIFY2(!manager.outcomeUnknown(), qPrintable(manager.operationLog()));
+        QVERIFY2(seen.size() >= 4, qPrintable(QStringLiteral("az örnek: %1").arg(seen.size())));
+        int last = -1;
+        bool nearNinety = false;
+        for (int value : std::as_const(seen)) {
+            QVERIFY2(value >= last, qPrintable(QStringLiteral("ilerleme geriledi %1 -> %2").arg(last).arg(value)));
+            last = value;
+            nearNinety = nearNinety || (value >= 88 && value <= 92);
+        }
+        QVERIFY2(seen.last() >= 80, qPrintable(QStringLiteral("son yüzde %1").arg(seen.last())));
+        QVERIFY2(nearNinety, "Türkçe plan tablosundaki boyutlar (virgüllü) ağırlık olmadı");
+        QVERIFY(manager.operationLog().contains(QStringLiteral("Kuruluyor 2/2")));
+    }
+
+    // Yönetici LC_ALL=C verir, stdin'i /dev/null yapar, tam ref kullanır ve
+    // --noninteractive'i pty kipinde çıkarır.
+    void installUsesCLocaleNullStdinAndFullRef()
+    {
+        const QString argsLog = m_directory.path() + QStringLiteral("/args.log");
+        QFile::remove(argsLog);
+        qputenv("RO_STORE_TEST_ARGS_LOG", argsLog.toUtf8());
+        qputenv("RO_STORE_TEST_MODE", "pty-turkish");   // yerel C değilse Türkçe yazar
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        readInventory(manager);
+        readCatalog(manager);
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        qunsetenv("RO_STORE_TEST_ARGS_LOG");
+        QVERIFY2(!manager.outcomeUnknown(), qPrintable(manager.operationLog()));
+        QFile log(argsLog);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(log.readAll());
+        QVERIFY2(text.contains(QStringLiteral("app/app.test.Test//stable")), qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("--noninteractive")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("LC_ALL=C LANGUAGE=C stdin_tty=False stdout_tty=True")), qPrintable(text));
+        QVERIFY(manager.operationLog().contains(QStringLiteral("Installing 2/2")));
+    }
+
+    // flatpak soru ya da parola isterse süreç sonsuza dek takılmaz.
+    void interactivePromptAbortsInstall_data()
+    {
+        QTest::addColumn<QByteArray>("mode");
+        QTest::newRow("coklu-eslesme") << QByteArray("prompt-hang");
+        QTest::newRow("parola") << QByteArray("password-hang");
+    }
+
+    void interactivePromptAbortsInstall()
+    {
+        QFETCH(QByteArray, mode);
+        qputenv("RO_STORE_TEST_MODE", mode);
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        readInventory(manager);
+        readCatalog(manager);
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QVERIFY(manager.busy());
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        QVERIFY(manager.outcomeUnknown());
+        QVERIFY2(manager.operationLog().contains(QStringLiteral("etkileşimli")), qPrintable(manager.operationLog()));
+        QVERIFY(QFile::exists(m_journal));
+        QVERIFY(!QFile::exists(m_state));
+        QVERIFY(!coordinator.occupied);
+    }
+
+    void silentHangIsStoppedBySafetyTimeout()
+    {
+        qputenv("RO_STORE_TEST_MODE", "silent-hang");
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        manager.setMutationTimeoutMs(1000);
+        readInventory(manager);
+        readCatalog(manager);
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        QVERIFY(manager.outcomeUnknown());
+        QVERIFY2(manager.operationLog().contains(QStringLiteral("zaman aşımı")), qPrintable(manager.operationLog()));
+        QVERIFY(QFile::exists(m_journal));
     }
 
     void failureKeepsJournalUntilReviewed()

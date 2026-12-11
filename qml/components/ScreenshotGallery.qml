@@ -20,7 +20,7 @@ ColumnLayout {
     spacing: RoTokens.spaceMd
 
     readonly property color secondaryColor: Kirigami.ColorUtils.linearInterpolation(
-        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     RowLayout {
         Layout.fillWidth: true
@@ -93,6 +93,25 @@ ColumnLayout {
             color: Kirigami.ColorUtils.linearInterpolation(
                 Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixCard)
 
+            // Klavye: Tab ile odaklanır, Enter/Boşluk ile açılır; odak halkası görünür.
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: "Ekran görüntüsü " + (shot.index + 1) + " / " + list.count
+            Accessible.description: shotImage.status === Image.Error
+                                    ? "Görüntü açılamadı; tarayıcıda açmak için etkinleştirin"
+                                    : "Büyütmek için etkinleştirin"
+            Accessible.onPressAction: shot.activate()
+            function activate() {
+                if (shotImage.status === Image.Error)
+                    Qt.openUrlExternally(shot.modelData)
+                else
+                    gallery.activated(shot.index)
+            }
+            onActiveFocusChanged: if (activeFocus) list.positionViewAtIndex(shot.index, ListView.Contain)
+            Keys.onReturnPressed: function(event) { shot.activate(); event.accepted = true }
+            Keys.onEnterPressed: function(event) { shot.activate(); event.accepted = true }
+            Keys.onSpacePressed: function(event) { shot.activate(); event.accepted = true }
+
             Image {
                 id: shotImage
                 anchors.fill: parent
@@ -117,14 +136,18 @@ ColumnLayout {
             }
             // Tam kart dokunuşu yatay kaydırmayı engellemesin diye TapHandler.
             TapHandler {
-                onTapped: {
-                    if (shotImage.status === Image.Error)
-                        Qt.openUrlExternally(shot.modelData)
-                    else
-                        gallery.activated(shot.index)
-                }
+                onTapped: shot.activate()
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
+            // Odak halkası.
+            Rectangle {
+                anchors.fill: parent
+                radius: shot.radius
+                visible: shot.activeFocus
+                color: "transparent"
+                border.width: RoTokens.borderWidth * 2
+                border.color: Kirigami.Theme.focusColor
+            }
         }
     }
 }

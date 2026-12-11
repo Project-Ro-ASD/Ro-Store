@@ -85,7 +85,7 @@ QtObject {
     }
     // İkincil metin: zemin + metin %72 (şemadaki ForegroundInactive karşılığı).
     function secondaryTextColor(background, foreground) {
-        return mixSurface(background, foreground, 0.72)
+        return mixSurface(background, foreground, RoMix.mixSecondaryText)
     }
 
     // Uygulama ve depo simgelerini açık temada eş parlaklıktaki yüzeylerden hafifçe

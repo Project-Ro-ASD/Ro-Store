@@ -364,12 +364,13 @@ void UnifiedCatalogFeeder::syncInstalled()
                 continue;
             rpm.insert(row.value(QStringLiteral("name")).toString());
             for (const QString &id : row.value(QStringLiteral("appIds")).toStringList())
-                ids.insert(id);
+                ids.insert(id);   // yalnız RPM kökenli AppStream kimlikleri
         }
     }
+    QSet<QString> flatpakIds;
     if (m_flatpak) {
         for (const QVariant &value : m_flatpak->installed())
-            ids.insert(value.toMap().value(QStringLiteral("id")).toString());
+            flatpakIds.insert(value.toMap().value(QStringLiteral("id")).toString());
     }
-    m_target->setInstalledMarkers(rpm, ids);
+    m_target->setInstalledMarkers(rpm, ids, flatpakIds);
 }

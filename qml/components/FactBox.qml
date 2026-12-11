@@ -20,12 +20,12 @@ Rectangle {
         id: column
         anchors.fill: parent
         anchors.margins: RoTokens.spaceMd
-        spacing: 2
+        spacing: Kirigami.Units.smallSpacing / 2
         QQC2.Label {
             text: box.label
             font: Kirigami.Theme.smallFont
             color: Kirigami.ColorUtils.linearInterpolation(
-                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
+                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
             Layout.fillWidth: true
             elide: Text.ElideRight
         }

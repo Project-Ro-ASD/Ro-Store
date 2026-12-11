@@ -12,11 +12,10 @@
 InstalledRpmModel::InstalledRpmModel(QObject *parent) : QObject(parent)
 {
 #ifdef RO_STORE_HAS_APPSTREAM
-    auto *pool = new AppStream::Pool(this);
+    auto *pool = AppStreamPoolGuard::createPool(this);
     pool->setFlags(AppStream::Pool::Flags(AppStream::Pool::FlagLoadOsCatalog)
                    | AppStream::Pool::FlagLoadOsMetainfo);
     connect(pool, &AppStream::Pool::loadFinished, this, [this, pool](bool success) {
-        AppStreamPoolGuard::markPoolLoadDone(pool);
         if (!success) return;
         for (const auto &component : pool->components()) {
             if (component.kind() != AppStream::Component::KindDesktopApp) continue;

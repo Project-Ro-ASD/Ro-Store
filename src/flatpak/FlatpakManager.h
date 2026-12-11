@@ -10,6 +10,7 @@
 #include <QLockFile>
 #include <memory>
 #include <QTimer>
+#include <QSocketNotifier>
 #include <QStringDecoder>
 #include <QVector>
 #include <QVariantList>
@@ -92,6 +93,8 @@ public:
     Q_INVOKABLE void update(const QString &scope, const QString &appId);
     Q_INVOKABLE void addFlathubUser();
     Q_INVOKABLE void launch(const QString &scope, const QString &appId);
+    // Yalnız testler için: değişiklik işlemi güvenlik zaman aşımı (varsayılan 45 dk).
+    void setMutationTimeoutMs(int ms) { m_mutationTimeoutMs = ms; }
     Q_INVOKABLE void checkRecovery();
     Q_INVOKABLE void acknowledgeRecovery();
 
@@ -144,6 +147,9 @@ private:
     QQueue<Task> m_queue;
     Task m_current;
     QByteArray m_capture;
+    QPointer<QSocketNotifier> m_ptyNotifier;   // pty ana ucu okuma bildiricisi (EIO'da kapatılır)
+    QString m_abortReason;             // süreç istem/zaman aşımı yüzünden kesildiyse nedeni
+    int m_mutationTimeoutMs = 45 * 60 * 1000;   // değişiklik işlemlerinin güvenlik zaman aşımı
     int m_ptyMaster = -1;              // etkin kurulumun pty ana ucu (-1: boru kullanılıyor)
     QByteArray m_ptyTail;              // ham çıktının son baytları (ilerleme ayrıştırması)
     QString m_ptyLine;                 // henüz tamamlanmamış terminal satırı

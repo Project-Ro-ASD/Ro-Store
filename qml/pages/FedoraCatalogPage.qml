@@ -13,12 +13,17 @@ Item {
                            string description, var screenshots)
 
     property var packageTransactionManager: null
+    // Keşfet aramasından gelinirse sorgu hazır dolu başlar.
+    property string initialQuery: ""
     readonly property bool narrow: width < Math.max(760, 760 * metrics.fontScale)
     readonly property int margin: Math.max(12, Math.min(36, width / 16))
     ThemeMetrics { id: metrics }
     ThemePalette { id: palette }
     FedoraPackageModel { id: fedoraPackages }
-    Component.onCompleted: fedoraPackages.search("")
+    Component.onCompleted: {
+        searchField.text = page.initialQuery
+        fedoraPackages.search(page.initialQuery)
+    }
 
     ColumnLayout {
         anchors.fill: parent
