@@ -42,6 +42,7 @@ jobs:
         run: |
           dnf -y install \
             cmake \
+            dbus-daemon \
             ninja-build \
             gcc-c++ \
             python3 \
@@ -88,7 +89,7 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Flatpak backend integration tests
+      - name: Unit, D-Bus navigation and Flatpak backend tests
         run: ctest --test-dir build --output-on-failure
 
       - name: Validate desktop metadata
@@ -160,6 +161,7 @@ jobs:
           rpm -qpl "$RPM_FILE" | grep -Fx '/usr/bin/ro-store'
           rpm -qpl "$RPM_FILE" | grep -Fx '/usr/share/applications/org.projectro.RoStore.desktop'
           rpm -qpl "$RPM_FILE" | grep -Fx '/usr/share/metainfo/org.projectro.RoStore.metainfo.xml'
+          rpm -qpl "$RPM_FILE" | grep -Fx '/usr/share/dbus-1/services/org.projectro.RoStore.service'
 
       - name: Lint RPM
         run: rpmlint packages/*.rpm

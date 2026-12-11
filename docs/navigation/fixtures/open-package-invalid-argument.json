@@ -1,0 +1,13 @@
+{
+  "case": "open-package-invalid-argument",
+  "calls": [
+    {"method": "OpenPackage", "args": ["", ""]},
+    {"method": "OpenPackage", "args": ["../etc", ""]},
+    {"method": "OpenPackage", "args": ["unknown", ""]},
+    {"method": "OpenPackage", "args": ["kate", "bad repo"]}
+  ],
+  "reply": {"type": "error",
+            "name": "org.projectro.RoStore.Navigation1.Error.InvalidArgument",
+            "message": "invalid package id | invalid repository id"},
+  "client_expectation": "status=invalid_argument"
+}

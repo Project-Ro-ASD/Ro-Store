@@ -459,6 +459,61 @@ ApplicationWindow {
     }
 
 
+    // Navigation1 (oturum D-Bus): ro-Control gibi bir uygulama paket ayrıntısını ya da
+    // aramayı açtırır. Yalnız gezinmedir; hiçbir kurulum ya da onay başlatılmaz (autoInstall
+    // her zaman false). Paketin varlığı ve depo ipucu C++ tarafında önceden doğrulanmıştır.
+    function bringToFront() {
+        if (root.visibility === Window.Minimized || !root.visible)
+            root.showNormal()
+        root.raise()
+        root.requestActivate()
+    }
+
+    function openExternalPackage(packageId, repositoryId) {
+        const top = stackView.currentItem
+        if (top && top.packageName === packageId && top.trackedTransaction !== undefined
+                && (repositoryId.length === 0 || top.packageRepository === repositoryId))
+            return true
+        const app = unifiedCatalog.totalCount > 0 ? unifiedCatalog.byPackage(packageId) : ({})
+        if (app && app.appId) {
+            const src = app.rpmPackage === packageId ? "fedora" : "roasd"
+            root.openUnifiedDetail(app, src, false, "Keşfet")
+            // Depo ipucu: kurulum yalnız doğrulanan depodan yapılır.
+            if (repositoryId.length > 0 && stackView.currentItem
+                    && stackView.currentItem.packageName === packageId)
+                stackView.currentItem.packageRepository = repositoryId
+        } else {
+            // Kataloğu olmayan paketler (sürücü, firmware, kernel-devel...): yalın RPM sayfası.
+            stackView.push(detailPageComponent, {
+                appName: packageId, packageName: packageId, packageRepository: repositoryId,
+                categoryText: "RPM paketi", summaryText: "", descriptionText: "",
+                versionText: "", iconUrl: "", homeLabel: "Keşfet"
+            })
+        }
+        root.currentSection = "explore"
+        const opened = stackView.currentItem
+        return !!opened && opened.packageName === packageId
+    }
+
+    function openExternalSearch(packageId) {
+        root.openSearch(packageId)
+        const opened = stackView.currentItem
+        return !!opened && opened.initialQuery === packageId
+    }
+
+    Connections {
+        target: ExternalNavigation
+        function onNavigationRequested(requestId, kind, packageId, repositoryId) {
+            root.bringToFront()
+            if (previewDrawer.opened)
+                previewDrawer.close()
+            const opened = kind === "search"
+                ? root.openExternalSearch(packageId)
+                : root.openExternalPackage(packageId, repositoryId)
+            ExternalNavigation.complete(requestId, opened, "")
+        }
+    }
+
     // The system tray keeps the QML engine and transaction manager alive.
     // If KDE provides no tray, do not allow closing during a package operation.
     onClosing: function(close) {
@@ -1335,5 +1390,8 @@ ApplicationWindow {
             flatpakManager.refresh()
         if (!qaFakeCatalog)
             catalogModel.loadChannel("beta")
+
+        // Soğuk başlangıçta bekletilen dış gezinme istekleri artık işlenebilir.
+        ExternalNavigation.uiReady = true
     }
 }
