@@ -42,7 +42,13 @@ QQC2.AbstractButton {
         return -1
     }
 
-    readonly property string title: packageActive ? tx.packageName
+    // Paket adından katalog kaydı bulur (simge ve görünen ad için); yoksa null.
+    property var catalog: null
+    readonly property var txApp: packageActive && catalog && catalog.totalCount > 0
+                                 ? catalog.byPackage(tx.packageName) : null
+    readonly property string txIcon: txApp && txApp.iconUrl ? txApp.iconUrl : ""
+
+    readonly property string title: packageActive ? (txApp && txApp.name ? txApp.name : tx.packageName)
                                    : flatpakActive ? (flatpak.operationName || "Flatpak işlemi")
                                    : ""
 
@@ -157,7 +163,8 @@ QQC2.AbstractButton {
                     anchors.centerIn: parent
                     width: Kirigami.Units.iconSizes.large
                     height: Kirigami.Units.iconSizes.large
-                    source: card.flatpakActive ? "flatpak-discover" : "package-x-generic"
+                    source: card.txIcon.length > 0 ? card.txIcon
+                          : card.flatpakActive ? "flatpak-discover" : "package-x-generic"
                     fallback: "package-x-generic"
                 }
             }

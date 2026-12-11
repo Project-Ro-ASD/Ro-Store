@@ -11,6 +11,8 @@ Rectangle {
 
     property var rows: []
     property var links: []
+    // Satırların altına eklenen içerik (ör. "Bağımlılıkları listele").
+    property alias extraContent: extraColumn.data
 
     implicitHeight: column.implicitHeight + RoTokens.spaceLg * 2
     radius: RoTokens.radiusMd
@@ -75,6 +77,13 @@ Rectangle {
                 // Yalnız https bağlantıları dışarıda açılır.
                 onClicked: if (/^https:\/\//.test(modelData[1])) Qt.openUrlExternally(modelData[1])
             }
+        }
+
+        ColumnLayout {
+            id: extraColumn
+            Layout.fillWidth: true
+            visible: children.length > 0
+            spacing: RoTokens.spaceSm
         }
     }
 }

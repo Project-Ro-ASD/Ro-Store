@@ -82,6 +82,22 @@ Item {
         return (size / (1024 * 1024 * 1024)).toFixed(2) + " GB"
     }
 
+    TransferEstimator {
+        id: heroEstimator
+        transaction: page.transactionRunning ? page.trackedTransaction : null
+    }
+
+    // Başlık kartındaki yüzde: hazırlık/onay aşamasında bilinmez (-1, belirsiz çubuk).
+    readonly property int heroPercent: {
+        if (!page.transactionRunning)
+            return -1
+        const st = page.trackedTransaction.state
+        if (st === PackageTransaction.Queued || st === PackageTransaction.Resolving
+                || st === PackageTransaction.Ready)
+            return -1
+        return heroEstimator.percent
+    }
+
     property int transactionProgress:
         trackedTransaction !== null
         ? trackedTransaction.progress
@@ -391,7 +407,7 @@ Item {
         else if (packageStatus.updateAvailable)
             page.startUpgradeTransaction()
         else
-            removeConfirmDialog.open()
+            page.startRemoveTransaction()
     }
 
     function launchApp() {
@@ -431,8 +447,8 @@ Item {
             screenshotViewer.close()
             return true
         }
-        if (removeConfirmDialog.visible) {
-            removeConfirmDialog.close()
+        if (depsDialog.opened) {
+            depsDialog.close()
             return true
         }
         return false
@@ -485,12 +501,16 @@ Item {
             ["Geliştirici", page.developerText],
             ["Lisans", page.licenseText],
             ["Kurulu sürüm", packageStatus.installedVersion],
+            [packageStatus.installed ? "Diskte" : "Boyut", page.sizeStatText],
             ["Kaynak", page.sourceSummary]
         ]
         infoRows: [
             ["Paket", page.packageName],
             ["Sürüm", page.versionText],
             ["Kurulu sürüm", packageStatus.installedVersion],
+            ["İndirme boyutu", packageStatus.installed ? "" : page.sizeText(page.planDownloadBytes)],
+            [packageStatus.installed ? "Diskte kapladığı" : "Kurulunca kaplayacağı",
+             page.sizeText(page.planInstallBytes)],
             ["Yayın tarihi", page.dateText],
             ["Lisans", page.licenseText],
             ["Kaynak", page.sourceSummary],
@@ -501,6 +521,8 @@ Item {
         links: []
         screenshots: page.screenshotUrls || []
         similarApps: page.similarApps
+        statusVisible: (!page.transactionRunning && page.lastActionMessage.length > 0)
+                       || page.repositoryBlocked || page.trackedTransaction !== null
         sources: page.effectiveSources
         currentSource: page.currentSource
 
@@ -512,7 +534,71 @@ Item {
         onSourcePicked: function(source) { page.sourceRequested(source) }
 
         cta: [
+            // İşlem sürerken: ilerleme, hız, kalan süre ve İptal başlık kartında (indirme
+            // kartıyla aynı TransferEstimator verisi; iki yerde aynı sayılar görünür).
+            ColumnLayout {
+                visible: page.transactionRunning
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                spacing: RoTokens.spaceXs
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: page.transactionPhaseText
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        visible: page.heroPercent >= 0
+                        text: "%" + page.heroPercent
+                        font.bold: true
+                    }
+                }
+                ProgressBar {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 100
+                    value: Math.max(0, page.heroPercent)
+                    indeterminate: page.heroPercent < 0
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: RoTokens.spaceSm
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label {
+                            Layout.fillWidth: true
+                            visible: heroEstimator.hasBytes
+                            text: (heroEstimator.speedText.length > 0 ? heroEstimator.speedText : "—")
+                                  + (heroEstimator.etaText.length > 0
+                                     ? "  ·  " + (heroEstimator.etaSeconds >= 0 ? "kalan " : "")
+                                       + heroEstimator.etaText
+                                     : "")
+                            font: Kirigami.Theme.smallFont
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: heroEstimator.hasBytes
+                            text: heroEstimator.sizeText
+                            font: Kirigami.Theme.smallFont
+                            color: page.secondaryText
+                            elide: Text.ElideRight
+                        }
+                    }
+                    ThemedActionButton {
+                        text: page.trackedTransaction && page.trackedTransaction.cancelRequested
+                              ? "İptal kaydedildi"
+                              : page.canCancelTransaction ? "İptal" : "İptal edilemez"
+                        enabled: page.canCancelTransaction
+                        onClicked: page.packageTransactionManager.cancelTransaction(page.trackedTransaction)
+                    }
+                }
+            },
             RowLayout {
+                visible: !page.transactionRunning
                 spacing: RoTokens.spaceSm
                 ThemedActionButton {
                     // Kurulu ve güncel değilse "Aç"; diğer durumlarda ilgili işlem.
@@ -544,12 +630,11 @@ Item {
                     visible: packageStatus.installed && !page.transactionRunning
                     outlined: true
                     text: "Kaldır"
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 6
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
-                    onClicked: {
-                        page.logsExpanded = false
-                        page.lastActionMessage = ""
-                        removeConfirmDialog.open()
-                    }
+                    enabled: !packageStatus.checking
+                    // Kaldırılacak paketlerin listesiyle tek onay penceresi ana pencerede açılır.
+                    onClicked: page.startRemoveTransaction()
                 }
             }
         ]
@@ -558,7 +643,7 @@ Item {
             // İşlem durumu: ilerleme, iptal ve sonuç iletisi.
             Rectangle {
                 Layout.fillWidth: true
-                visible: page.transactionRunning || page.lastActionMessage.length > 0
+                visible: (!page.transactionRunning && page.lastActionMessage.length > 0)
                          || page.repositoryBlocked
                 implicitHeight: statusColumn.implicitHeight + RoTokens.spaceMd * 2
                 radius: RoTokens.radiusMd
@@ -671,89 +756,196 @@ Item {
             }
         ]
 
-        aboutContent: [
-            RowLayout {
+        // Bilgiler panelinin altında: kurulumda gelecek (kuruluysa kaldırmada gidecek) paketler.
+        infoContent: [
+            Kirigami.Separator { Layout.fillWidth: true },
+            Button {
                 Layout.fillWidth: true
-                spacing: RoTokens.spaceMd
-                Label {
-                    Layout.fillWidth: true
-                    text: page.repositoryBlocked ? page.repositoryBlockedText : packageStatus.statusText
-                    color: page.secondaryText
-                    wrapMode: Text.WordWrap
-                    font: Kirigami.Theme.smallFont
-                }
-                ThemedActionButton {
-                    text: "Durumu Yenile"
-                    enabled: !packageStatus.checking && !page.transactionRunning
-                    onClicked: page.refreshPackageStatus()
-                }
-            },
-            Label {
-                Layout.fillWidth: true
-                text: packageStatus.installed
-                      ? "Bu uygulama sistemde yüklü."
-                      : "Kur/Güncelle/Kaldır işlemleri DNF5 üzerinden yapılır."
-                color: page.secondaryText
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.WordWrap
+                flat: true
+                icon.name: "view-list-details"
+                text: (packageStatus.installed ? "Birlikte kaldırılacakları listele"
+                                               : "Bağımlılıkları listele")
+                      + (page.planReady && page.depsRows.length > 0 ? " (" + page.depsRows.length + ")" : "")
+                enabled: !packageStatus.checking
+                onClicked: page.openDependencies()
             }
         ]
     }
 
-    // KALDIRMA ONAY PENCERESİ
+    // Paket planı: ayrı bir DNF5 oturumunda yalnız çözülür; hiçbir şey kurulmaz/kaldırılmaz.
+    // Sayfa açılınca bir kez hesaplanır: boyut bilgisi ve bağımlılık listesi buradan gelir.
+    // Kurulu değilse kurulum planı (indirilecekler), kuruluysa kaldırma planı (gidecekler).
+    property bool planLoading: false
+    property bool planReady: false
+    property bool planForRemove: false
+    property string planError: ""
+    property var depsRows: []
+    property real planDownloadBytes: 0
+    property real planInstallBytes: 0
+    property real appInstallBytes: 0
+    property bool planRequested: false
+
+    readonly property string sizeStatText: {
+        if (page.planLoading) return "Hesaplanıyor…"
+        if (!page.planReady) return ""
+        if (packageStatus.installed)
+            return page.sizeText(page.appInstallBytes)
+        return page.sizeText(page.planDownloadBytes)
+    }
+
+    function sizeText(bytes) {
+        var size = Number(bytes)
+        if (!isFinite(size) || size <= 0) return ""
+        if (size < 1024 * 1024) return Math.max(1, Math.round(size / 1024)) + " KB"
+        if (size < 1024 * 1024 * 1024)
+            return (size / (1024 * 1024)).toLocaleString(Qt.locale("tr_TR"), "f", 1) + " MB"
+        return (size / (1024 * 1024 * 1024)).toLocaleString(Qt.locale("tr_TR"), "f", 2) + " GB"
+    }
+
+    function requestPlan() {
+        if (page.planLoading || page.packageName.length === 0 || packageStatus.checking
+                || page.transactionRunning)
+            return
+        page.planRequested = true
+        page.planLoading = true
+        page.planReady = false
+        page.planError = ""
+        page.planForRemove = packageStatus.installed
+        depsBackend.resolveTransaction(page.packageName,
+            page.planForRemove ? Dnf5Backend.Remove : Dnf5Backend.Install,
+            page.planForRemove ? "" : page.transactionRepositoryId)
+    }
+
+    function openDependencies() {
+        if (!page.planReady || page.planForRemove !== packageStatus.installed)
+            page.requestPlan()
+        depsDialog.open()
+    }
+
+    // Durum denetimi bitince (ve her kurma/kaldırma sonrası yeniden) plan hesaplanır.
+    Connections {
+        target: packageStatus
+        function onCheckingChanged() {
+            if (!packageStatus.checking
+                    && (!page.planRequested || page.planForRemove !== packageStatus.installed))
+                page.requestPlan()
+        }
+    }
+
+    Dnf5Backend {
+        id: depsBackend
+        onTransactionResolved: function(operation, packageName, result, items, totalBytes) {
+            const rows = []
+            let download = 0, install = 0, own = 0
+            for (let i = 0; i < items.length; ++i) {
+                const pkg = items[i].object || {}
+                const dl = Number(pkg.download_size || 0)
+                const inst = Number(pkg.install_size || 0)
+                download += dl
+                install += inst
+                if (pkg.name === page.packageName) {
+                    own += inst
+                    continue
+                }
+                if (!pkg.name)
+                    continue
+                const reason = String(items[i].reason || "")
+                rows.push({
+                    name: pkg.name,
+                    version: pkg.version || "",
+                    note: reason === "Weak Dependency" ? "isteğe bağlı"
+                        : reason === "Dependency" ? "bağımlılık"
+                        : reason === "Clean" ? "artık gereksiz" : "",
+                    size: page.sizeText(operation === Dnf5Backend.Remove ? inst : dl)
+                })
+            }
+            rows.sort(function(a, b) { return a.name.localeCompare(b.name) })
+            page.depsRows = rows
+            page.planDownloadBytes = download
+            page.planInstallBytes = install
+            page.appInstallBytes = own
+            page.planLoading = false
+            page.planReady = true
+            depsBackend.closeSession()
+        }
+        onTransactionResolveFailed: function(operation, packageName, error) {
+            page.planError = error
+            page.planLoading = false
+            page.planReady = false
+            depsBackend.closeSession()
+        }
+    }
+
     Dialog {
-        id: removeConfirmDialog
+        id: depsDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        closePolicy: Popup.NoAutoClose
-        title: "Uygulamayı kaldır"
-        width: Math.max(0, Math.min(520, page.width - RoTokens.spaceXl * 2))
-        standardButtons: Dialog.NoButton
-
-        onOpened: cancelRemoveButton.forceActiveFocus(Qt.TabFocusReason)
+        title: page.planForRemove ? page.appName + " ile birlikte kaldırılacaklar"
+                                  : page.appName + " — bağımlılıklar"
+        width: Math.max(0, Math.min(560, page.width - RoTokens.spaceXl * 2))
+        height: Math.max(0, Math.min(560, page.height - RoTokens.spaceXl * 2))
+        standardButtons: Dialog.Close
 
         ColumnLayout {
-            width: parent.width
+            anchors.fill: parent
             spacing: RoTokens.spaceMd
 
             Label {
                 Layout.fillWidth: true
-                text: page.appName + " uygulamasını sistemden kaldırmak istediğine emin misin?"
                 wrapMode: Text.WordWrap
+                color: page.planError.length > 0 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                text: page.planLoading ? "Paket planı hesaplanıyor…"
+                    : page.planError.length > 0 ? "Paket planı hesaplanamadı: " + page.planError
+                    : !page.planReady ? ""
+                    : page.planForRemove
+                      ? (page.depsRows.length === 0
+                         ? "Yalnız bu paket kaldırılır."
+                         : page.depsRows.length + " paket daha birlikte kaldırılır. Toplam "
+                           + page.sizeText(page.planInstallBytes) + " yer açılır.")
+                      : (page.depsRows.length === 0
+                         ? "Ek paket gerekmiyor. İndirme: " + page.sizeText(page.planDownloadBytes)
+                         : page.depsRows.length + " ek paket kurulacak. Toplam indirme "
+                           + page.sizeText(page.planDownloadBytes) + ", diskte "
+                           + page.sizeText(page.planInstallBytes) + ".")
             }
-            Label {
-                Layout.fillWidth: true
-                text: "Bu işlem yalnızca seçili paketi kaldırır. İşlem sırasında sistem yönetici yetkisi isteyebilir."
-                wrapMode: Text.WordWrap
-                color: page.secondaryText
-                font: Kirigami.Theme.smallFont
+
+            BusyIndicator {
+                Layout.alignment: Qt.AlignHCenter
+                visible: page.planLoading
+                running: visible
             }
-            RowLayout {
+
+            ScrollView {
                 Layout.fillWidth: true
-                spacing: RoTokens.spaceMd
-                ThemedActionButton {
-                    id: cancelRemoveButton
-                    text: "Vazgeç"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
-                    KeyNavigation.tab: confirmRemoveButton
-                    KeyNavigation.backtab: confirmRemoveButton
-                    onClicked: removeConfirmDialog.close()
-                }
-                ThemedActionButton {
-                    id: confirmRemoveButton
-                    text: "Kaldır"
-                    accented: true
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
-                    KeyNavigation.tab: cancelRemoveButton
-                    KeyNavigation.backtab: cancelRemoveButton
-                    onClicked: {
-                        removeConfirmDialog.close()
-                        page.logsExpanded = false
-                        page.lastActionMessage = ""
-                        page.startRemoveTransaction()
+                Layout.fillHeight: true
+                visible: page.planReady && page.depsRows.length > 0
+                clip: true
+                ListView {
+                    model: page.depsRows
+                    spacing: RoTokens.spaceXs
+                    delegate: RowLayout {
+                        required property var modelData
+                        width: ListView.view.width
+                        spacing: RoTokens.spaceSm
+                        Label {
+                            Layout.fillWidth: true
+                            text: modelData.name
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            visible: modelData.note.length > 0
+                            text: modelData.note
+                            color: page.secondaryText
+                            font: Kirigami.Theme.smallFont
+                        }
+                        Label {
+                            Layout.minimumWidth: Kirigami.Units.gridUnit * 4
+                            horizontalAlignment: Text.AlignRight
+                            text: modelData.size
+                            color: page.secondaryText
+                            font: Kirigami.Theme.smallFont
+                        }
                     }
                 }
             }

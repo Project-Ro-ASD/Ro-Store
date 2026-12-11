@@ -32,11 +32,15 @@ Item {
     property var sources: []
     property string currentSource: ""
     property bool compactHero: width < 640
+    // Durum yuvası görünür mü? Sayfa belirler. (Önceki "implicitHeight > 0" bağı, yuva bir
+    // kez gizlenince içeriği hiç ölçülmediği için bir daha görünmüyordu.)
+    property bool statusVisible: true
 
     // Yuvalar.
     property alias cta: ctaColumn.data
     property alias statusContent: statusColumn.data
     property alias aboutContent: aboutColumn.data
+    property alias infoContent: infoPanel.extraContent
 
     signal backRequested()
     signal homeRequested()
@@ -232,7 +236,7 @@ Item {
                 id: statusColumn
                 Layout.fillWidth: true
                 spacing: RoTokens.spaceMd
-                visible: implicitHeight > 0
+                visible: scaffold.statusVisible
             }
 
             // Bilgi kutuları
@@ -294,6 +298,7 @@ Item {
                 }
 
                 InfoPanel {
+                    id: infoPanel
                     Layout.fillWidth: !scaffold.wideColumns
                     Layout.preferredWidth: scaffold.wideColumns ? Kirigami.Units.gridUnit * 20 : -1
                     Layout.alignment: Qt.AlignTop

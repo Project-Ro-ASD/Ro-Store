@@ -278,6 +278,18 @@ Item {
 
                 visible: tx !== null
 
+                // Kenar çubuğundaki indirme kartı ve uygulama sayfasıyla aynı hesap:
+                // yüzde, hız ve kalan süre üç yerde de aynı görünür.
+                TransferEstimator {
+                    id: activeEstimator
+                    transaction: activeCard.tx
+                }
+                readonly property bool percentKnown: tx !== null
+                    && tx.state !== PackageTransaction.Queued
+                    && tx.state !== PackageTransaction.Resolving
+                    && tx.state !== PackageTransaction.Ready
+                readonly property int shownPercent: percentKnown ? activeEstimator.percent : 0
+
                 x: page.sideMargin
                 width: page.contentWidth
                 height: visible ? (page.narrow ? 230 : 180) : 0
@@ -326,21 +338,14 @@ Item {
                     height: 26
 
                     radius: metrics.radiusBadge
-                    color: themePalette.button
+                    // Ray, kart zemininden ayrışsın (önceden aynı renkti; yalnız dolgu görünüyordu).
+                    color: Kirigami.ColorUtils.linearInterpolation(
+                        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixPressed)
                     clip: true
 
                     Rectangle {
-                        width: activeCard.tx
-                               ? Math.max(
-                                     0,
-                                     Math.min(
-                                         parent.width,
-                                         parent.width
-                                         * activeCard.tx.progress
-                                         / 100
-                                     )
-                                 )
-                               : 0
+                        width: Math.max(0, Math.min(parent.width,
+                                                    parent.width * activeCard.shownPercent / 100))
 
                         height: parent.height
                         radius: metrics.radiusBadge
@@ -356,11 +361,9 @@ Item {
                     Text {
                         anchors.centerIn: parent
 
-                        text: activeCard.tx
-                              ? "%" + activeCard.tx.progress
-                              : "%0"
+                        text: activeCard.percentKnown ? "%" + activeCard.shownPercent : "Hazırlanıyor"
 
-                        color: activeCard.tx && activeCard.tx.progress >= 65
+                        color: activeCard.shownPercent >= 55
                                ? themePalette.highlightedText
                                : themePalette.buttonText
                         font.family: metrics.systemFont.family
@@ -377,37 +380,14 @@ Item {
                     text: {
                         if (!activeCard.tx)
                             return ""
-
-                        if (activeCard.tx.totalBytes <= 0)
+                        if (!activeEstimator.hasBytes)
                             return "İndirme boyutu bekleniyor veya indirme gerekmiyor."
-
-                        var remaining = Math.max(
-                            0,
-                            Number(activeCard.tx.totalBytes)
-                            - Number(activeCard.tx.downloadedBytes)
-                        )
-
-                        return "İndirilen: "
-                               + page.formatBytes(activeCard.tx.downloadedBytes)
-                               + " / "
-                               + page.formatBytes(activeCard.tx.totalBytes)
-                               + "   •   Kalan: "
-                               + page.formatBytes(remaining)
-                               + (activeCard.tx.state === PackageTransaction.Downloading
-                                  ? "   •   Hız: "
-                                    + page.formatSpeed(
-                                        activeCard.tx.downloadSpeedBytesPerSecond
-                                      )
-                                  : "")
-                               + (activeCard.tx.state === PackageTransaction.Downloading
-                                  && activeCard.tx.downloadSpeedBytesPerSecond > 0
-                                  && remaining > 0
-                                  ? "   •   Tahmini: "
-                                    + page.formatEta(
-                                        remaining,
-                                        activeCard.tx.downloadSpeedBytesPerSecond
-                                      )
-                                  : "")
+                        return activeEstimator.sizeText
+                               + (activeEstimator.speedText.length > 0
+                                  ? "   •   " + activeEstimator.speedText : "")
+                               + (activeEstimator.etaText.length > 0
+                                  ? "   •   " + (activeEstimator.etaSeconds >= 0 ? "kalan " : "")
+                                    + activeEstimator.etaText : "")
                     }
 
                     color: themePalette.text

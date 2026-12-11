@@ -283,7 +283,6 @@ Item {
 
                                 background: Rectangle {
                                     radius: RoTokens.radiusMd
-                                    clip: true
                                     color: Kirigami.ColorUtils.linearInterpolation(
                                         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor,
                                         catTile.down ? RoTokens.opacityMixPressed
@@ -291,10 +290,12 @@ Item {
                                                         ? RoTokens.opacityHover : RoTokens.opacityMixCard))
                                     Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
                                     // Büyük, soluk kategori simgesi.
+                                    // Kartın içinde kalır: köşeli kırpma yuvarlak köşeyi bozuyordu.
                                     Kirigami.Icon {
-                                        x: parent.width - width * 0.8
-                                        y: -height * 0.15
-                                        width: Kirigami.Units.iconSizes.huge * 1.6
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.rightMargin: RoTokens.spaceLg
+                                        width: Math.round(parent.height * 0.62)
                                         height: width
                                         source: catTile.modelData.icon
                                         isMask: true
@@ -389,11 +390,12 @@ Item {
                     implicitHeight: heroColumn.implicitHeight + RoTokens.spaceXl * 2
                     radius: RoTokens.radiusLg
                     color: page.cardColor
-                    clip: true
                     Kirigami.Icon {
-                        x: parent.width - width * 0.85
-                        y: parent.height / 2 - height / 2
-                        width: Kirigami.Units.iconSizes.huge * 2.4
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.rightMargin: RoTokens.spaceXl
+                        width: Math.min(Kirigami.Units.iconSizes.huge * 2,
+                                        Math.max(0, parent.height - RoTokens.spaceLg * 2))
                         height: width
                         source: page.categoryInfo ? page.categoryInfo.icon : ""
                         isMask: true

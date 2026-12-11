@@ -22,6 +22,8 @@ Rectangle {
     property var flatpak: null
     property var previewTransaction: null
     property var previewQueue: []
+    // İndirme kartında uygulama simgesi/adı için birleşik katalog.
+    property var catalog: null
 
     signal sectionRequested(string section)
     signal categoryRequested(string category)
@@ -250,6 +252,7 @@ Rectangle {
             flatpak: nav.flatpak
             previewTransaction: nav.previewTransaction
             previewQueue: nav.previewQueue
+            catalog: nav.catalog
             onClicked: nav.downloadsRequested()
         }
     }

@@ -78,8 +78,18 @@ ApplicationWindow {
     // Bir bölüm sayfasını yığının tabanına yakın açar. Yığın zaten o bölümün
     // sayfasındaysa (derinlik 2) hiçbir şey yapmaz.
     function pushSection(section, component, properties) {
+        root.showSectionPage(component, properties)
         root.currentSection = section
-        stackView.push(component, properties || {})
+    }
+
+    // Kenar çubuğu geçişi: ana sayfanın üstündeki her şey tek adımda yeni bölüm sayfasıyla
+    // değiştirilir. Önce tabana inip sonra itmek, ana sayfayı bir an gösteriyor ve
+    // derinlik 1'e düşünce seçili bölümü "Ana sayfa"ya çeviriyordu.
+    function showSectionPage(component, properties) {
+        if (stackView.depth > 1)
+            stackView.replace(stackView.get(1), component, properties || {}, StackView.Immediate)
+        else
+            stackView.push(component, properties || {}, StackView.Immediate)
     }
 
     function openSection(section) {
@@ -91,8 +101,6 @@ ApplicationWindow {
         // Keşfet kenar çubuğundan her seçildiğinde genel bakışa döner (aramayı temizler).
         if (section !== "explore" && root.currentSection === section && stackView.depth === 2)
             return
-        if (section !== "explore")
-            stackView.pop(null, StackView.Immediate)
         switch (section) {
         case "explore":
             root.openExplore("", "")
@@ -144,9 +152,8 @@ ApplicationWindow {
     }
 
     function openSearch(query) {
+        root.showSectionPage(unifiedSearchPageComponent, {initialQuery: query})
         root.currentSection = "explore"
-        stackView.pop(null, StackView.Immediate)
-        stackView.push(unifiedSearchPageComponent, {initialQuery: query})
     }
 
     // Kurulu sayısı: RPM uygulamaları (metadata hazırsa) + Flatpak. Hazır değilse
@@ -224,12 +231,10 @@ ApplicationWindow {
 
     // Keşfet sayfası zaten en üstteyse dokunmaz; değilse yığını tabana indirip açar.
     function showExplorePage() {
-        root.currentSection = "explore"
         const top = stackView.currentItem
-        if (top && top.isExplore === true)
-            return
-        stackView.pop(null, StackView.Immediate)
-        stackView.push(explorePageComponent)
+        if (!(top && top.isExplore === true))
+            root.showSectionPage(explorePageComponent)
+        root.currentSection = "explore"
     }
 
     // Konum çubuğundaki ilk öğe: Keşfet ya da Ana sayfa.
@@ -287,6 +292,25 @@ ApplicationWindow {
     }
 
     // Birleşik katalog kaydından ayrıntı sayfasını açar. source boşsa Ro-ASD > Fedora > Flathub.
+    // İndirme kartına tıklanınca: etkin paket işleminin uygulama sayfası açılır (ilerleme,
+    // hız, kalan süre ve İptal orada). Uygulama katalogda yoksa ya da iş Flatpak ise
+    // Yüklemeler sayfasına gidilir.
+    function openActiveDownload() {
+        const tx = transactionManager.activeTransaction
+        const top = stackView.currentItem
+        if (tx && transactionManager.busy) {
+            if (top && top.packageName === tx.packageName && top.trackedTransaction !== undefined)
+                return
+            const app = unifiedCatalog.totalCount > 0 ? unifiedCatalog.byPackage(tx.packageName) : null
+            if (app && app.appId) {
+                const src = app.rpmPackage === tx.packageName ? "fedora" : "roasd"
+                root.openUnifiedDetail(app, src, false, "Keşfet")
+                return
+            }
+        }
+        stackView.push(downloadsPageComponent)
+    }
+
     function openUnifiedDetail(app, source, autoInstall, homeLabel) {
         const src = source && app.sources.indexOf(source) >= 0 ? source : root.preferredSource(app)
         const common = {
@@ -539,7 +563,7 @@ ApplicationWindow {
         anchors.centerIn: parent
         modal: true
         closePolicy: Popup.NoAutoClose
-        title: "Paket işlemini onayla"
+        title: "Uygulamayı kaldır"
         width: Math.min(root.width - 24, 610)
         height: Math.min(root.height - 24, 550)
         standardButtons: Dialog.NoButton
@@ -559,29 +583,21 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 font.bold: true
                 text: root.pendingConfirmation
-                      ? root.pendingConfirmation.packageName + " — "
-                        + root.pendingConfirmation.resolvedItemCount + " paket işlemi"
+                      ? root.pendingConfirmation.packageName + " kaldırılacak — toplam "
+                        + root.pendingConfirmation.resolvedItemCount + " paket"
                       : ""
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: root.pendingConfirmation
-                      ? (root.pendingConfirmation.totalBytes > 0
-                          ? "Tahmini indirme: " + root.formatSize(root.pendingConfirmation.totalBytes)
-                            + " (DNF5 indirme başlangıcında kesinleşebilir). "
-                          : "Tahmini indirme boyutu henüz bilinmiyor; DNF5 paket indirmeye "
-                            + "başladığında gerçek boyut gösterilecek. ")
-                        + "Ek bağımlılıkları ve kaldırılacak paketleri inceleyin."
-                      : ""
+                text: "Bu uygulamaya bağlı olan paketler de birlikte kaldırılır. Listeyi inceleyin."
             }
             Label {
                 Layout.fillWidth: true
-                visible: root.pendingConfirmation
-                         && root.pendingConfirmation.operation === PackageTransaction.Remove
                 wrapMode: Text.WordWrap
-                text: "Kaldırma planı ek bağımlılıkları da kaldırabilir. Aşağıdaki paketlerin tamamını inceleyin. Uygulamanın kullanıcı ayarları ve verileri kalabilir."
+                text: "Uygulamanın kullanıcı ayarları ve verileri silinmez."
                 color: themePalette.text
+                font: Kirigami.Theme.smallFont
             }
             ScrollView {
                 Layout.fillWidth: true
@@ -606,7 +622,7 @@ ApplicationWindow {
                     onClicked: transactionApproval.close()
                 }
                 ThemedActionButton {
-                    text: "Onayla ve uygula"
+                    text: "Kaldır"
                     accented: true
                     Layout.fillWidth: true
                     Layout.minimumHeight: Kirigami.Units.gridUnit * 2.4
@@ -755,12 +771,24 @@ ApplicationWindow {
                 transaction.totalBytes
             )
 
-            if (!transactionManager.outcomeUncertain
-                    && transaction.state === PackageTransaction.Ready) {
-                root.pendingConfirmation = transaction
-                transactionApproval.open()
+            if (transactionManager.outcomeUncertain
+                    || transaction.state !== PackageTransaction.Ready)
+                return
+            // Kur/Güncelle: kullanıcı düğmeye bastı; ek onay sorulmaz, doğrudan uygulanır.
+            // Bağımlılık listesi ayrıntı sayfasındaki "Bağımlılıkları listele" ile görülebilir.
+            // Kaldır: plan, uygulamaya bağımlı başka paketleri de kaldırabileceği için
+            // kaldırılacak paketlerin tamamı gösterilip onay istenir (tek onay penceresi).
+            if (transaction.operation !== PackageTransaction.Remove) {
+                transactionManager.executeActive()
+                return
             }
+            root.pendingConfirmation = transaction
+            transactionApproval.open()
         }
+
+        // Bir paket işlemi bitince kurulu listesi (kenar çubuğu, Kurulu sayfası,
+        // ana sayfa başlatıcısı) yenilenir.
+        onPackageStateChanged: function(packageName) { installedRpm.refresh() }
     }
 
     // One window-level Escape handler: dismiss modal first, then Back.
@@ -911,11 +939,12 @@ ApplicationWindow {
             updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
+            catalog: unifiedCatalog
             previewTransaction: root.qaPreviewTransaction
             previewQueue: root.qaPreviewQueue
             onSectionRequested: function(section) { root.openSection(section) }
             onCategoryRequested: function(category) { root.openExplore(category, "") }
-            onDownloadsRequested: stackView.push(downloadsPageComponent)
+            onDownloadsRequested: root.openActiveDownload()
         }
 
         Rectangle {
@@ -1070,11 +1099,12 @@ ApplicationWindow {
             updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
+            catalog: unifiedCatalog
             previewTransaction: root.qaPreviewTransaction
             previewQueue: root.qaPreviewQueue
             onSectionRequested: function(section) { navDrawer.close(); root.openSection(section) }
             onCategoryRequested: function(category) { navDrawer.close(); root.openExplore(category, "") }
-            onDownloadsRequested: { navDrawer.close(); stackView.push(downloadsPageComponent) }
+            onDownloadsRequested: { navDrawer.close(); root.openActiveDownload() }
         }
     }
 
@@ -1230,7 +1260,7 @@ ApplicationWindow {
         FedoraCatalogPage {
             packageTransactionManager: transactionManager
             onBackRequested: stackView.pop()
-            onDownloadsRequested: stackView.push(downloadsPageComponent)
+            onDownloadsRequested: root.openActiveDownload()
             onPackageSelected: function(name, summary, version, repository, displayName, category, iconUrl, description, screenshots) {
                 stackView.push(detailPageComponent, {
                     appName: displayName || name,

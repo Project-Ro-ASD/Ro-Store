@@ -302,8 +302,10 @@ Item {
 
                             // Büyük simge (uygulama) ya da simge yığını (Keşfet slaydı).
                             Item {
+                                // Keşfet slaydında genişlik simge yığınının gerçek genişliğidir;
+                                // sabit değer yığını metnin üzerine taşırıyordu.
                                 Layout.preferredWidth: slide.isApp ? Kirigami.Units.gridUnit * 5
-                                                                   : Kirigami.Units.gridUnit * 7
+                                                                   : iconStack.implicitWidth
                                 Layout.preferredHeight: Kirigami.Units.gridUnit * 5
                                 Layout.alignment: Qt.AlignVCenter
                                 visible: page.width > 560
@@ -335,9 +337,10 @@ Item {
                                     }
                                 }
                                 Row {
+                                    id: iconStack
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: !slide.isApp
-                                    spacing: -Kirigami.Units.gridUnit * 1.2
+                                    spacing: RoTokens.spaceSm
                                     Repeater {
                                         model: slide.isApp || !page.catalog ? [] : page.catalog.recommendations("", 4)
                                         delegate: Rectangle {
@@ -406,8 +409,9 @@ Item {
                     }
                 }
 
-                // Nokta göstergeleri.
+                // Nokta göstergeleri (tek slaytta gereksiz).
                 Row {
+                    visible: showcase.count > 1
                     anchors.left: parent.left
                     anchors.bottom: parent.bottom
                     anchors.margins: RoTokens.spaceLg
