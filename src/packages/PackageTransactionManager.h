@@ -117,6 +117,11 @@ signals:
         const QString &packageName
     );
 
+    // Bildirimler için: işlem kesin sonuçla bitti.
+    void transactionFinished(const QString &packageName, int operation);
+    void transactionFailed(const QString &packageName, int operation,
+                           const QString &errorMessage);
+
 private:
     PackageTransaction *enqueue(
         const QString &packageName,

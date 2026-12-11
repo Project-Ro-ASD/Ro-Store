@@ -16,7 +16,6 @@ public:
     bool available() const;
     bool busy() const;
     Q_INVOKABLE void setBusy(bool busy);
-    Q_INVOKABLE void notifyBackground();
 
 signals:
     void showRequested();
