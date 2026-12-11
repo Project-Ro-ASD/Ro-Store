@@ -170,6 +170,9 @@ target_link_libraries(ro-store
         Qt6::Widgets
 )
 
+# Ağ isteklerinde dürüst istemci kimliği (User-Agent) için.
+target_compile_definitions(ro-store PRIVATE RO_STORE_VERSION="${PROJECT_VERSION}")
+
 if(TARGET AppStreamQt::AppStreamQt)
     target_link_libraries(ro-store PRIVATE AppStreamQt::AppStreamQt)
     target_compile_definitions(ro-store PRIVATE RO_STORE_HAS_APPSTREAM=1)

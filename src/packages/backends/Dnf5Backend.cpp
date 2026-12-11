@@ -1377,6 +1377,13 @@ void Dnf5Backend::resolveTransaction(
                         false
                     );
 
+                    // Kaldırmada, kaldırılan pakete bağımlı kurulu paketler de (ör. kate ile
+                    // gelen kate-krunner-plugin) plana alınmalıdır; aksi hâlde dnf5 isteği
+                    // "conflicting requests" ile reddeder. `dnf remove` ile aynı davranış.
+                    // Korunan paketler (protected_packages) dnf5 tarafından yine engellenir.
+                    if (operation == TransactionOperation::Remove)
+                        resolveOptions.insert(QStringLiteral("allow_erasing"), true);
+
                     goal.setTimeout(kGoalResolveTimeoutMs);
 
                     qInfo()

@@ -66,8 +66,12 @@ InstalledRpmModel::~InstalledRpmModel()
 
 void InstalledRpmModel::refresh()
 {
-    if (m_loading) return;
+    if (m_loading) {
+        m_refreshPending = true;
+        return;
+    }
     m_loading = true;
+    m_refreshPending = false;
     m_error.clear();
     emit changed();
 
@@ -124,6 +128,8 @@ void InstalledRpmModel::refresh()
         annotateApplications();
         m_error.clear();
         emit changed();
+        if (m_refreshPending)
+            QTimer::singleShot(0, this, &InstalledRpmModel::refresh);
     });
     QTimer::singleShot(30000, process, [process]() {
         if (process->state() != QProcess::NotRunning) process->kill();

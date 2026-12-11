@@ -112,6 +112,8 @@ public:
     Q_INVOKABLE QStringList sampleIcons(const QString &category, int limit = 4) const;
     // Verilen uygulama kimliklerinin kayıtları (hazır seçkiler); bulunamayanlar atlanır.
     Q_INVOKABLE QVariantList byIds(const QStringList &ids) const;
+    // RPM paket adına (Fedora ya da Ro-ASD) göre kayıt; bulunamazsa boş harita.
+    Q_INVOKABLE QVariantMap byPackage(const QString &packageName) const;
     Q_INVOKABLE QVariantList recent(int limit) const;
     Q_INVOKABLE QVariantList roAsdFeatured(int limit) const;
     // Kurulu olmayan, simgesi olan en zengin kayıtlar; category boşsa tümü.

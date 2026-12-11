@@ -15,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QTimer>
 #include <QUrl>
+#include <QQmlNetworkAccessManagerFactory>
 
 #include "TrayController.h"
 #include "QaMode.h"
@@ -38,6 +39,46 @@
 #include "packages/PackageTransactionModel.h"
 #include "packages/PackageTransactionManager.h"
 #include "packages/TransferEstimator.h"
+
+
+// Uygulamanın kendini dürüstçe tanıttığı istemci kimliği. Qt'nin varsayılanı
+// "Mozilla/5.0" bir tarayıcı gibi görünür; Fedora'nın ekran görüntüsü aynası (bot
+// koruması) ve Cloudflare arkasındaki bazı üretici siteleri bu kimliği tarayıcı
+// doğrulamasına yönlendirip ya da 403 ile reddedip görüntüleri yükletmez.
+static QString roStoreUserAgent()
+{
+#ifdef RO_STORE_VERSION
+    return QStringLiteral("Ro-Store/" RO_STORE_VERSION " (+https://github.com/Project-Ro-ASD/Ro-Store)");
+#else
+    return QStringLiteral("Ro-Store (+https://github.com/Project-Ro-ASD/Ro-Store)");
+#endif
+}
+
+namespace {
+class RoStoreNetworkAccessManager : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &original,
+                                 QIODevice *outgoingData) override
+    {
+        QNetworkRequest request(original);
+        request.setHeader(QNetworkRequest::UserAgentHeader, roStoreUserAgent());
+        return QNetworkAccessManager::createRequest(op, request, outgoingData);
+    }
+};
+
+class RoStoreNetworkAccessManagerFactory : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override
+    {
+        return new RoStoreNetworkAccessManager(parent);
+    }
+};
+} // namespace
 
 // QML Image does not resolve stock icon names on its own. Qt's QIcon theme
 // lookup preserves Plasma/KDE theme selection and supplies a normal pixmap.
@@ -78,7 +119,7 @@ static int checkImageWithQt(const QString &rawUrl)
                 || formats.contains(QByteArrayLiteral("jpg")));
     qInfo() << "QA IMAGE URL:" << url;
 
-    QNetworkAccessManager manager;
+    RoStoreNetworkAccessManager manager;
     QNetworkRequest request(url);
     QNetworkReply *reply = manager.get(request);
     QEventLoop loop;
@@ -188,7 +229,10 @@ int main(int argc, char *argv[])
         "Owned by PackageTransactionManager"
     );
 
+    // Fabrika motordan uzun yaşamalı: önce tanımlanır, motordan sonra yok edilir.
+    RoStoreNetworkAccessManagerFactory networkFactory;
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&networkFactory);
     engine.addImageProvider(QStringLiteral("rostore-theme"), new ThemeIconProvider);
     // Explicit QA-only UI preview: never creates a DNF5 transaction or
     // touches the persistent recovery journal.

@@ -753,6 +753,18 @@ QVariantList UnifiedCatalogModel::byIds(const QStringList &ids) const
     return out;
 }
 
+QVariantMap UnifiedCatalogModel::byPackage(const QString &packageName) const
+{
+    const QString name = packageName.trimmed();
+    if (name.isEmpty())
+        return {};
+    for (const auto &entry : m_all) {
+        if (entry.rpmPackage == name || entry.roPackage == name)
+            return toMap(entry);
+    }
+    return {};
+}
+
 QVariantList UnifiedCatalogModel::recent(int limit) const
 {
     QVector<int> rows;

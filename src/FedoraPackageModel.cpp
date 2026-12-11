@@ -640,15 +640,23 @@ QStringList appStreamScreenshots(const AppStream::Component &component)
         QString chosen;
         int bestScore = 1000000;
         for (const auto &image : screenshot.images()) {
-            const QUrl url = image.url();
+            QUrl url = image.url();
+            // Fedora'nın kendi ekran görüntüsü aynası metaveride http:// olarak yazılır; aynı
+            // adres https ile de sunulur. Yalnız bu ana bilgisayar için https'e yükseltilir.
+            const bool fedoraMirror = url.host() == QStringLiteral("dl.fedoraproject.org");
+            if (fedoraMirror && url.scheme() == QStringLiteral("http"))
+                url.setScheme(QStringLiteral("https"));
             if (!url.isValid() || url.scheme() != QStringLiteral("https")
                 || url.host().isEmpty() || !url.userInfo().isEmpty())
                 continue;
             // Prefer a 640px thumbnail rather than downloading a huge
             // source image; use the source only if no thumbnail exists.
+            // Fedora aynası tercih edilir: üreticinin sitesi (ör. Cloudflare arkasındaki
+            // displaycal.net) uygulama isteklerini 403 ile reddedebilir.
             const int width = int(image.width());
             const int distance = width > 640 ? width - 640 : 640 - width;
-            const int score = distance + (image.kind() == AppStream::Image::KindSource ? 10000 : 0);
+            const int score = distance + (image.kind() == AppStream::Image::KindSource ? 10000 : 0)
+                              + (fedoraMirror ? 0 : 5000);
             if (score < bestScore) {
                 bestScore = score;
                 chosen = url.toString(QUrl::FullyEncoded);
