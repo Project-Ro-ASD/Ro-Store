@@ -1,4 +1,5 @@
 #include "SourceManager.h"
+#include "QaMode.h"
 
 #include <QDebug>
 #include <QDir>
@@ -514,6 +515,11 @@ void SourceManager::refreshRpmRepositories()
 
 void SourceManager::setRpmRepositoryEnabled(const QString &repoId, bool enabled)
 {
+    if (QaMode::rejectMutation("SourceManager::setRpmRepositoryEnabled")) {
+        m_rpmRepositoriesError = QaMode::message();
+        emit rpmRepositoriesChanged();
+        return;
+    }
     if (m_transactionManager && m_transactionManager->property("busy").toBool()) {
         m_rpmRepositoriesError = QStringLiteral("Paket işlemi sürerken kaynak ayarları değiştirilemez.");
         emit rpmRepositoriesChanged();
@@ -556,6 +562,10 @@ void SourceManager::setRpmRepositoryEnabled(const QString &repoId, bool enabled)
 
 void SourceManager::executeRoAsdAction()
 {
+    if (QaMode::rejectMutation("SourceManager::executeRoAsdAction")) {
+        setRepositoryActionError(QaMode::message());
+        return;
+    }
     if (m_repositoryActionRunning) {
         return;
     }

@@ -15,10 +15,14 @@
 #include <QNetworkRequest>
 #include <QTimer>
 #include <QUrl>
+#include <QQmlNetworkAccessManagerFactory>
 
 #include "TrayController.h"
+#include "QaMode.h"
 #include "CatalogModel.h"
 #include "FedoraPackageModel.h"
+#include "UnifiedCatalogModel.h"
+#include "UnifiedCatalogFeeder.h"
 #include "InstalledRpmModel.h"
 #include "SoftwareHistoryModel.h"
 #include "SystemUpdateModel.h"
@@ -34,6 +38,47 @@
 #include "packages/PackageTransaction.h"
 #include "packages/PackageTransactionModel.h"
 #include "packages/PackageTransactionManager.h"
+#include "packages/TransferEstimator.h"
+
+
+// Uygulamanın kendini dürüstçe tanıttığı istemci kimliği. Qt'nin varsayılanı
+// "Mozilla/5.0" bir tarayıcı gibi görünür; Fedora'nın ekran görüntüsü aynası (bot
+// koruması) ve Cloudflare arkasındaki bazı üretici siteleri bu kimliği tarayıcı
+// doğrulamasına yönlendirip ya da 403 ile reddedip görüntüleri yükletmez.
+static QString roStoreUserAgent()
+{
+#ifdef RO_STORE_VERSION
+    return QStringLiteral("Ro-Store/" RO_STORE_VERSION " (+https://github.com/Project-Ro-ASD/Ro-Store)");
+#else
+    return QStringLiteral("Ro-Store (+https://github.com/Project-Ro-ASD/Ro-Store)");
+#endif
+}
+
+namespace {
+class RoStoreNetworkAccessManager : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &original,
+                                 QIODevice *outgoingData) override
+    {
+        QNetworkRequest request(original);
+        request.setHeader(QNetworkRequest::UserAgentHeader, roStoreUserAgent());
+        return QNetworkAccessManager::createRequest(op, request, outgoingData);
+    }
+};
+
+class RoStoreNetworkAccessManagerFactory : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override
+    {
+        return new RoStoreNetworkAccessManager(parent);
+    }
+};
+} // namespace
 
 // QML Image does not resolve stock icon names on its own. Qt's QIcon theme
 // lookup preserves Plasma/KDE theme selection and supplies a normal pixmap.
@@ -74,7 +119,7 @@ static int checkImageWithQt(const QString &rawUrl)
                 || formats.contains(QByteArrayLiteral("jpg")));
     qInfo() << "QA IMAGE URL:" << url;
 
-    QNetworkAccessManager manager;
+    RoStoreNetworkAccessManager manager;
     QNetworkRequest request(url);
     QNetworkReply *reply = manager.get(request);
     QEventLoop loop;
@@ -109,8 +154,6 @@ static int checkImageWithQt(const QString &rawUrl)
 
 int main(int argc, char *argv[])
 {
-    qDBusRegisterMetaType<QMap<QString, QString>>();
-
     QApplication app(argc, argv);
     const QStringList args = app.arguments();
     const int qaIndex = args.indexOf(QStringLiteral("--qa-image-check"));
@@ -120,6 +163,14 @@ int main(int argc, char *argv[])
             return 2;
         }
         return checkImageWithQt(args.at(qaIndex + 1));
+    }
+    // Herhangi bir --qa-* bayrağı: sistemi değiştiren tüm işlemler (dnf/flatpak/pkexec)
+    // merkezi kapıda engellenir. Üretimde bayrak yoktur; kapı etkisizdir.
+    for (const QString &arg : args) {
+        if (arg.startsWith(QStringLiteral("--qa-"))) {
+            QaMode::setEnabled(true);
+            break;
+        }
     }
     app.setQuitOnLastWindowClosed(false);
 
@@ -140,6 +191,8 @@ int main(int argc, char *argv[])
 
     qmlRegisterType<CatalogModel>("RoStore", 1, 0, "CatalogModel");
     qmlRegisterType<FedoraPackageModel>("RoStore", 1, 0, "FedoraPackageModel");
+    qmlRegisterType<UnifiedCatalogModel>("RoStore", 1, 0, "UnifiedCatalogModel");
+    qmlRegisterType<UnifiedCatalogFeeder>("RoStore", 1, 0, "UnifiedCatalogFeeder");
     qmlRegisterType<InstalledRpmModel>("RoStore", 1, 0, "InstalledRpmModel");
     qmlRegisterType<SoftwareHistoryModel>("RoStore", 1, 0, "SoftwareHistoryModel");
     qmlRegisterType<SystemUpdateModel>("RoStore", 1, 0, "SystemUpdateModel");
@@ -158,6 +211,8 @@ int main(int argc, char *argv[])
         "PackageTransactionManager"
     );
 
+    qmlRegisterType<TransferEstimator>("RoStore", 1, 0, "TransferEstimator");
+
     qmlRegisterUncreatableType<PackageTransaction>(
         "RoStore",
         1,
@@ -174,11 +229,15 @@ int main(int argc, char *argv[])
         "Owned by PackageTransactionManager"
     );
 
+    // Fabrika motordan uzun yaşamalı: önce tanımlanır, motordan sonra yok edilir.
+    RoStoreNetworkAccessManagerFactory networkFactory;
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&networkFactory);
     engine.addImageProvider(QStringLiteral("rostore-theme"), new ThemeIconProvider);
     // Explicit QA-only UI preview: never creates a DNF5 transaction or
     // touches the persistent recovery journal.
     QVariantMap initialProperties{
+        {QStringLiteral("qaMode"), QaMode::enabled()},
         {QStringLiteral("qaSafetyBannerPreview"),
          app.arguments().contains(QStringLiteral("--qa-safety-banner"))},
         {QStringLiteral("qaInstalledPreview"),
@@ -192,8 +251,36 @@ int main(int argc, char *argv[])
         {QStringLiteral("qaUpdatesPreview"),
          app.arguments().contains(QStringLiteral("--qa-open-system-updates"))},
         {QStringLiteral("qaSourceSettingsPreview"),
-         app.arguments().contains(QStringLiteral("--qa-open-source-settings"))}
+         app.arguments().contains(QStringLiteral("--qa-open-source-settings"))},
+        {QStringLiteral("qaDrawerPreview"),
+         app.arguments().contains(QStringLiteral("--qa-open-drawer"))},
+        // QA: gerçek kaynaklar yerine sahte katalog (yalnız bu bayrakla; gerçek akışı etkilemez).
+        {QStringLiteral("qaFakeCatalog"),
+         app.arguments().contains(QStringLiteral("--qa-fake-catalog"))},
+        {QStringLiteral("qaEmptyCatalog"),
+         app.arguments().contains(QStringLiteral("--qa-empty-catalog"))},
+        {QStringLiteral("qaOpenExplore"),
+         app.arguments().contains(QStringLiteral("--qa-open-explore"))},
+        {QStringLiteral("qaOpenDownloads"),
+         app.arguments().contains(QStringLiteral("--qa-open-downloads"))}
     };
+    // QA: sahte katalogdaki bir uygulamanın önizleme panelini ya da ayrıntı sayfasını aç
+    // (ad ya da kimlik; ikinci değer "source" ile Flathub/Fedora/Ro-ASD kaynağı seçilebilir).
+    const int qaPreviewIndex = args.indexOf(QStringLiteral("--qa-open-preview"));
+    const int qaDetailIndex = args.indexOf(QStringLiteral("--qa-open-detail"));
+    const int qaSourceIndex = args.indexOf(QStringLiteral("--qa-app-source"));
+    if (qaPreviewIndex >= 0 && qaPreviewIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaOpenPreview"), args.at(qaPreviewIndex + 1));
+    if (qaDetailIndex >= 0 && qaDetailIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaOpenDetail"), args.at(qaDetailIndex + 1));
+    if (qaSourceIndex >= 0 && qaSourceIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaAppSource"), args.at(qaSourceIndex + 1));
+    const int qaCategoryIndex = args.indexOf(QStringLiteral("--qa-explore-category"));
+    const int qaSearchIndex = args.indexOf(QStringLiteral("--qa-search"));
+    if (qaSearchIndex >= 0 && qaSearchIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaSearch"), args.at(qaSearchIndex + 1));
+    if (qaCategoryIndex >= 0 && qaCategoryIndex + 1 < args.size())
+        initialProperties.insert(QStringLiteral("qaExploreCategory"), args.at(qaCategoryIndex + 1));
     const int sizeIndex = args.indexOf(QStringLiteral("--qa-window-size"));
     if (sizeIndex >= 0 && sizeIndex + 1 < args.size()) {
         static const QRegularExpression sizePattern(QStringLiteral("^(\\d{3,4})x(\\d{3,4})$"));
@@ -202,6 +289,24 @@ int main(int argc, char *argv[])
             initialProperties.insert(QStringLiteral("width"), match.captured(1).toInt());
             initialProperties.insert(QStringLiteral("height"), match.captured(2).toInt());
         }
+    }
+    // QA önizlemesi: sahte (hiçbir backend'e bağlı olmayan) indirme durumu; yalnız
+    // kenar çubuğundaki indirme kartını görsel olarak denemek içindir.
+    if (args.contains(QStringLiteral("--qa-download-preview"))) {
+        auto *preview = new PackageTransaction(
+            QStringLiteral("firefox"), PackageTransaction::Operation::Install,
+            QStringLiteral("fedora"), &app);
+        preview->setState(PackageTransaction::State::Downloading);
+        preview->setTotalBytes(900ull * 1024 * 1024);
+        preview->setDownloadedBytes(412ull * 1024 * 1024 + 512 * 1024);
+        preview->setProgress(45);
+        preview->setDownloadSpeedBytesPerSecond(
+            static_cast<qulonglong>(3.4 * 1024 * 1024));
+        initialProperties.insert(QStringLiteral("qaPreviewTransaction"),
+                                 QVariant::fromValue(static_cast<QObject *>(preview)));
+        initialProperties.insert(QStringLiteral("qaPreviewQueue"),
+                                 QVariantList{QStringLiteral("vlc"), QStringLiteral("gimp"),
+                                              QStringLiteral("inkscape")});
     }
     engine.setInitialProperties(initialProperties);
 
@@ -216,6 +321,14 @@ int main(int argc, char *argv[])
     );
 
     engine.loadFromModule("RoStore", "Main");
+    // Engellenen her değişiklik girişimi arayüzde görünür ileti olarak gösterilir.
+    QaMode::setBlockedHandler([&engine](const QString &message) {
+        if (engine.rootObjects().isEmpty())
+            return;
+        QObject *root = engine.rootObjects().constFirst();
+        root->setProperty("qaBlockedMessage", QString());
+        root->setProperty("qaBlockedMessage", message);
+    });
 
     const int screenshotIndex = args.indexOf(QStringLiteral("--qa-screenshot"));
     if (screenshotIndex >= 0 && screenshotIndex + 1 < args.size()) {

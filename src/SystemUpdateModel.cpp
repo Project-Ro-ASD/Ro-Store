@@ -179,6 +179,71 @@ void SystemUpdateModel::setSelected(const QString &name, const QString &arch, bo
     }
 }
 
+QVariantList SystemUpdateModel::items() const
+{
+    QVariantList out;
+    out.reserve(m_updates.size());
+    for (const SystemUpdateItem &item : m_updates) {
+        out.append(QVariantMap{
+            {QStringLiteral("name"), item.name},
+            {QStringLiteral("version"), item.version},
+            {QStringLiteral("installedVersion"), item.installedVersion},
+            {QStringLiteral("architecture"), item.architecture},
+            {QStringLiteral("repository"), item.repository},
+            {QStringLiteral("kernel"), isKernelUpdate(item.name)},
+            {QStringLiteral("downloadBytes"), QVariant::fromValue(item.downloadBytes)}
+        });
+    }
+    return out;
+}
+
+bool SystemUpdateModel::isSelected(const QString &name, const QString &architecture) const
+{
+    return m_selected.contains(name + QChar('|') + architecture);
+}
+
+void SystemUpdateModel::loadQaSample()
+{
+    struct Row { const char *name; const char *oldV; const char *newV; const char *arch; const char *repo; };
+    static const Row rows[] = {
+        {"kernel-core", "7.3.6-300.fc45", "7.3.7-300.fc45", "x86_64", "updates"},
+        {"kernel-modules", "7.3.6-300.fc45", "7.3.7-300.fc45", "x86_64", "updates"},
+        {"akmod-nvidia", "3:620.58-1.fc45", "3:620.73-1.fc45", "x86_64", "rpmfusion-nonfree-updates"},
+        {"linux-firmware", "20261101-1.fc45", "20261120-1.fc45", "noarch", "updates"},
+        {"firefox", "142.0-1.fc45", "143.0-1.fc45", "x86_64", "updates"},
+        {"gimp", "3.0.4-2.fc45", "3.0.6-1.fc45", "x86_64", "updates"},
+        {"vlc", "3.0.21-4.fc45", "3.0.22-1.fc45", "x86_64", "rpmfusion-free-updates"},
+        {"gnome-shell", "49.1-1.fc45", "49.2-1.fc45", "x86_64", "updates"},
+        {"mutter", "49.1-1.fc45", "49.2-1.fc45", "x86_64", "updates"},
+        {"gtk4", "4.20.1-1.fc45", "4.20.2-1.fc45", "x86_64", "updates"},
+        {"cups", "1:2.4.14-1.fc45", "1:2.4.15-1.fc45", "x86_64", "updates"},
+        {"hplip", "3.25.6-1.fc45", "3.25.8-1.fc45", "x86_64", "updates"},
+        {"libreoffice-core", "1:25.8.2-1.fc45", "1:25.8.3-1.fc45", "x86_64", "updates"},
+        {"libreoffice-writer", "1:25.8.2-1.fc45", "1:25.8.3-1.fc45", "x86_64", "updates"},
+        {"curl", "8.15.0-2.fc45", "8.16.0-1.fc45", "x86_64", "updates"},
+        {"openssl-libs", "1:3.5.1-1.fc45", "1:3.5.2-1.fc45", "x86_64", "updates"},
+        {"samba-client-libs", "2:4.23.1-1.fc45", "2:4.23.2-1.fc45", "x86_64", "updates"},
+        {"bash", "5.3.0-2.fc45", "5.3.3-1.fc45", "x86_64", "updates"},
+        {"systemd-libs", "258.1-1.fc45", "258.2-1.fc45", "x86_64", "updates"}
+    };
+    QVector<SystemUpdateItem> parsed;
+    for (const Row &row : rows) {
+        parsed.append(SystemUpdateItem{QString::fromLatin1(row.name), QString::fromLatin1(row.newV),
+                                       QString::fromLatin1(row.oldV), QString::fromLatin1(row.arch),
+                                       QString::fromLatin1(row.repo),
+                                       quint64(3 * 1024 * 1024 + parsed.size() * 911 * 1024)});
+    }
+    beginResetModel();
+    m_selected.clear();
+    m_updates = std::move(parsed);
+    endResetModel();
+    m_hasKernelUpdates = true;
+    m_checked = true;
+    m_lastChecked = QDateTime::currentDateTime();
+    emit updatesChanged();
+    emit selectionChanged();
+}
+
 void SystemUpdateModel::selectAll()
 {
     if (m_loading || !m_checked)

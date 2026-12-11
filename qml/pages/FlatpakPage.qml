@@ -38,7 +38,7 @@ Item {
     property int visibleLimit: 48
     onVisibleRowsChanged: visibleLimit = 48
 
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
 
     function remotesForScope(scope) {
         var result = []
@@ -234,7 +234,6 @@ Item {
             implicitHeight: recoveryColumn.implicitHeight + 20
             radius: metrics.radiusPanel
             color: palette.base
-            border.color: palette.mid
             ColumnLayout {
                 id: recoveryColumn
                 x: 10
@@ -354,7 +353,6 @@ Item {
             implicitHeight: userRemoteColumn.implicitHeight + metrics.spaceLarge * 2
             radius: metrics.radiusPanel
             color: palette.base
-            border.color: palette.mid
 
             ColumnLayout {
                 id: userRemoteColumn
@@ -447,8 +445,6 @@ Item {
                     anchors.margins: 6
                     radius: metrics.radiusCard
                     color: palette.base
-                    border.color: palette.mid
-                    border.width: 1
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -462,7 +458,6 @@ Item {
                                 Layout.preferredHeight: 60
                                 radius: metrics.radiusInner
                                 color: metrics.iconTileColor(palette.base, palette.text)
-                                border.color: metrics.iconTileBorderColor(palette.mid, palette.text)
                                 Image {
                                     id: appIcon
                                     anchors.centerIn: parent

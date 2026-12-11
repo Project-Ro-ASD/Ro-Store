@@ -182,6 +182,28 @@ QVariantList CatalogModel::searchSnapshot(const QString &query) const
     return result;
 }
 
+QVariantList CatalogModel::allEntries() const
+{
+    QVariantList result;
+    result.reserve(m_allApps.size());
+    for (const AppInfo &app : m_allApps) {
+        result.append(QVariantMap{
+            {QStringLiteral("id"), app.id},
+            {QStringLiteral("packageName"), app.packageName},
+            {QStringLiteral("name"), app.appName},
+            {QStringLiteral("summary"), app.summary},
+            {QStringLiteral("description"), app.description},
+            {QStringLiteral("category"), app.category},
+            {QStringLiteral("developer"), app.developer},
+            {QStringLiteral("version"), app.latestVersion},
+            {QStringLiteral("iconUrl"), app.iconUrl},
+            {QStringLiteral("featured"), app.featured},
+            {QStringLiteral("priority"), app.priority}
+        });
+    }
+    return result;
+}
+
 void CatalogModel::load(const QUrl &url)
 {
     if (m_loading)
@@ -490,6 +512,7 @@ bool CatalogModel::parseCatalog(const QByteArray &jsonData, const QUrl &catalogU
 
     rebuildCategories();
     applyFilters();
+    emit catalogLoaded();
 
     return true;
 }

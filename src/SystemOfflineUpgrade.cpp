@@ -1,4 +1,5 @@
 #include "SystemOfflineUpgrade.h"
+#include "QaMode.h"
 #include "packages/backends/Dnf5Backend.h"
 
 #include <QDateTime>
@@ -353,6 +354,11 @@ bool SystemOfflineUpgrade::writeJournal()
 
 void SystemOfflineUpgrade::stageOffline()
 {
+    if (QaMode::rejectMutation("SystemOfflineUpgrade::stageOffline")) {
+        m_message = QaMode::message();
+        emit changed();
+        return;
+    }
     if (!m_ready || m_unsafePlan || !m_busy || m_preparing || m_preflightRunning
         || m_outcomeUnknown || !m_locked)
         return;
@@ -585,6 +591,11 @@ void SystemOfflineUpgrade::invalidateIfSelectionChanged(const QStringList &selec
 
 void SystemOfflineUpgrade::requestConfirmedReboot()
 {
+    if (QaMode::rejectMutation("SystemOfflineUpgrade::requestConfirmedReboot")) {
+        m_message = QaMode::message();
+        emit changed();
+        return;
+    }
     // Do not reboot based solely on a stale in-memory state.
     if (!m_offlineReady || m_preparing || m_outcomeUnknown || m_rebootRequestRunning
         || m_clearingPrepared || !QFile::exists(journalPath()))

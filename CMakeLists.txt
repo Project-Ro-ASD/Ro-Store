@@ -38,6 +38,10 @@ qt_add_executable(ro-store
     src/CatalogModel.cpp
     src/FedoraPackageModel.h
     src/FedoraPackageModel.cpp
+    src/UnifiedCatalogModel.h
+    src/UnifiedCatalogModel.cpp
+    src/UnifiedCatalogFeeder.h
+    src/UnifiedCatalogFeeder.cpp
     src/InstalledRpmModel.h
     src/InstalledRpmModel.cpp
     src/SoftwareHistoryModel.h
@@ -58,6 +62,11 @@ qt_add_executable(ro-store
     src/packages/PackageTransactionModel.cpp
     src/packages/PackageTransactionManager.h
     src/packages/PackageTransactionManager.cpp
+    src/packages/TransferEstimate.h
+    src/packages/TransferEstimate.cpp
+    src/packages/RpmProgress.h
+    src/packages/TransferEstimator.h
+    src/packages/TransferEstimator.cpp
     src/AppLauncher.h
     src/AppLauncher.cpp
     src/SystemFontMonitor.h
@@ -94,6 +103,11 @@ target_link_libraries(
         Qt6::Core
 )
 
+# Ro-Theme token tekilleri: Ro-Theme kurulu olmayan sistemlerde de çalışsın diye
+# dist/qml/RoTokens.qml kopyası uygulamayla gelir (rehber 02). Elle düzenlenmez.
+set_source_files_properties(qml/theme/RoTokens.qml qml/theme/RoMix.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(ro-store
     URI RoStore
     VERSION 1.0
@@ -104,11 +118,13 @@ qt_add_qml_module(ro-store
         qml/pages/DownloadsPage.qml
         qml/pages/FedoraCatalogPage.qml
         qml/pages/UnifiedSearchPage.qml
+        qml/pages/ExplorePage.qml
         qml/pages/SystemUpdatesPage.qml
         qml/pages/FlatpakPage.qml
         qml/pages/InstalledSoftwarePage.qml
         qml/pages/SoftwareHistoryPage.qml
         qml/pages/SourceSettingsPage.qml
+        qml/pages/SettingsPage.qml
         qml/pages/FlatpakDetailPage.qml
         qml/components/AppCard.qml
         qml/components/ThemeMetrics.qml
@@ -117,6 +133,26 @@ qt_add_qml_module(ro-store
         qml/components/KeyboardActionButton.qml
         qml/components/FlatpakScreenshotViewer.qml
         qml/components/FlatpakOperationPanel.qml
+        qml/components/DownloadQueueCard.qml
+        qml/components/SidebarNav.qml
+        qml/components/ProgressRing.qml
+        qml/components/AppTile.qml
+        qml/components/AppStrip.qml
+        qml/components/ReleaseAnnouncement.qml
+        qml/components/ThemePalette.qml
+        qml/components/AppIconFrame.qml
+        qml/components/Tag.qml
+        qml/components/FactBox.qml
+        qml/components/NoteBox.qml
+        qml/components/CardFrame.qml
+        qml/components/SourcePicker.qml
+        qml/components/SourceRow.qml
+        qml/components/InfoPanel.qml
+        qml/components/ScreenshotGallery.qml
+        qml/components/DetailScaffold.qml
+        qml/components/AppPreviewDrawer.qml
+        qml/theme/RoTokens.qml
+        qml/theme/RoMix.qml
 )
 
 qt_add_resources(ro-store "branding"
@@ -133,6 +169,9 @@ target_link_libraries(ro-store
         Qt6::DBus
         Qt6::Widgets
 )
+
+# Ağ isteklerinde dürüst istemci kimliği (User-Agent) için.
+target_compile_definitions(ro-store PRIVATE RO_STORE_VERSION="${PROJECT_VERSION}")
 
 if(TARGET AppStreamQt::AppStreamQt)
     target_link_libraries(ro-store PRIVATE AppStreamQt::AppStreamQt)
@@ -250,6 +289,15 @@ if(BUILD_TESTING)
     target_link_libraries(ro-store-catalog-cache-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
     add_test(NAME catalog-cache COMMAND ro-store-catalog-cache-test)
 
+    qt_add_executable(ro-store-unified-catalog-test
+        tests/catalog/test_unified.cpp
+        src/UnifiedCatalogModel.cpp
+        src/UnifiedCatalogModel.h
+    )
+    target_include_directories(ro-store-unified-catalog-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-unified-catalog-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME unified-catalog COMMAND ro-store-unified-catalog-test)
+
     qt_add_executable(ro-store-source-settings-test
         tests/sources/test_repository_settings.cpp
         src/sources/SourceManager.cpp
@@ -261,4 +309,21 @@ if(BUILD_TESTING)
         RO_STORE_TEST_BUNDLED_REPO_PATH="${CMAKE_CURRENT_SOURCE_DIR}/packaging/repository/ro-asd.repo")
     target_link_libraries(ro-store-source-settings-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME source-settings COMMAND ro-store-source-settings-test)
+
+    qt_add_executable(ro-store-transfer-estimate-test
+        tests/packages/test_transfer_estimate.cpp
+        src/packages/TransferEstimate.cpp
+        src/packages/TransferEstimate.h
+    )
+    target_include_directories(ro-store-transfer-estimate-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-transfer-estimate-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME transfer-estimate COMMAND ro-store-transfer-estimate-test)
+
+    qt_add_executable(ro-store-rpm-progress-test
+        tests/packages/test_rpm_progress.cpp
+        src/packages/RpmProgress.h
+    )
+    target_include_directories(ro-store-rpm-progress-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-rpm-progress-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME rpm-progress COMMAND ro-store-rpm-progress-test)
 endif()

@@ -26,6 +26,8 @@ public:
     bool detailsLoading() const { return m_detailsLoading; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void loadDetails(qint64 id);
+    // QA: sahte geçmiş (yalnız --qa-fake-catalog önizlemesi; hiçbir komut çalışmaz).
+    Q_INVOKABLE void loadQaSample();
 
 signals:
     void changed();

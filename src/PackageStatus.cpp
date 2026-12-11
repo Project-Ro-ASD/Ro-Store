@@ -37,7 +37,19 @@ QString PackageStatus::latestVersion() const
     return m_latestVersion;
 }
 
+void PackageStatus::checkInstalledPending(const QString &packageName, const QString &pendingVersion)
+{
+    m_pendingMode = true;
+    runCheck(packageName, pendingVersion);
+}
+
 void PackageStatus::checkInstalled(const QString &packageName, const QString &latestVersion)
+{
+    m_pendingMode = false;
+    runCheck(packageName, latestVersion);
+}
+
+void PackageStatus::runCheck(const QString &packageName, const QString &latestVersion)
 {
     const QString cleanPackageName = packageName.trimmed();
     const QString cleanLatestVersion = latestVersion.trimmed();
@@ -107,6 +119,13 @@ void PackageStatus::evaluateUpdateState()
     if (m_latestVersion.isEmpty()) {
         setUpdateAvailable(false);
         setStatusText("Bu uygulama sistemde kurulu");
+        return;
+    }
+
+    if (m_pendingMode) {
+        // dnf bekleyen güncelleme bildirdiyse sürüm dizeleri karşılaştırılmaz.
+        setUpdateAvailable(true);
+        setStatusText("Güncelleme mevcut");
         return;
     }
 

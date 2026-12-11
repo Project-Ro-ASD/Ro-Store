@@ -1,0 +1,35 @@
+# Ro-Store uçtan uca test imajı. Yalnız konteyner içinde kullanılır.
+# systemd PID 1 olarak çalışır; sistem veriyolu (dbus-broker), polkit ve
+# dnf5daemon-server gerçek bir Fedora makinesindeki gibi etkindir.
+FROM localhost/ro-store-build:f44
+
+RUN dnf -y --setopt=install_weak_deps=False install \
+        dbus-broker polkit dnf5daemon-server dnf5daemon-server-polkit \
+        flatpak bubblewrap appstream appstream-data libdnf5-plugin-appstream \
+        procps-ng shadow-utils util-linux findutils which \
+    && dnf clean all
+
+# Üretim deposu (ro-asd) test için KAPALI: testler yalnız Fedora + Flathub'ı sınar.
+# (Anahtarı içe aktarılmamış depo, dnf5daemon'da tüm işlemleri engeller.)
+RUN for f in /etc/yum.repos.d/ro-asd*.repo; do [ -f "$f" ] && sed -i 's/^enabled=1/enabled=0/' "$f"; done; true
+
+# Test kullanıcısı: Ro-Store gerçekte yetkisiz kullanıcı olarak çalışır,
+# dnf5daemon işlemleri polkit ile yetkilendirilir.
+RUN useradd -m -u 1001 tester
+
+# YALNIZ konteyner içinde: test kullanıcısına onay penceresi olmadan yetki.
+COPY polkit/49-ro-store-e2e.rules /etc/polkit-1/rules.d/49-ro-store-e2e.rules
+
+# Rootless podman'da polkitd'nin systemd sandbox yönergeleri başlamayı engeller.
+COPY polkit/polkit-sandbox-relax.conf /etc/systemd/system/polkit.service.d/e2e.conf
+
+# Gereksiz servisleri kapat; hızlı ve deterministik açılış.
+RUN systemctl enable dbus-broker.service polkit.service \
+    && systemctl mask systemd-resolved.service systemd-networkd.service \
+        systemd-udevd.service systemd-udev-trigger.service \
+        getty.target console-getty.service dnf5-makecache.timer \
+        systemd-oomd.service systemd-oomd.socket rtkit-daemon.service
+
+# Konteyner ağı podman tarafından verilir; resolv.conf'u dokunulmamış bırak.
+STOPSIGNAL SIGRTMIN+3
+CMD ["/usr/sbin/init"]

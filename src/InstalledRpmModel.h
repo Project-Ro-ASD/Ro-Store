@@ -36,5 +36,7 @@ private:
     QHash<QString, QStringList> m_applicationIds;
     bool m_applicationMetadataReady = false;
     bool m_loading = false;
+    // Okuma sürerken gelen yenileme isteği: bitince bir kez daha okunur.
+    bool m_refreshPending = false;
     void annotateApplications();
 };

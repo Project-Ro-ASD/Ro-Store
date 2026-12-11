@@ -1,11 +1,36 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import RoStore 1.0
 import "../components"
 
 Item {
     id: page
     signal backRequested()
+    // Güvenlik kilidi etkinse kurtarma denetimi Flatpak ekranında tamamlanır.
+    signal recoveryRequested()
+    signal homeRequested()
+    signal categoryRequested(string key)
+    signal similarRequested(var app)
+    // Kaynak seçici: aynı uygulamanın başka kaynaktaki sayfasını ister.
+    signal sourceRequested(string source)
+
+    // Birleşik katalog kaydından gelen ek bilgiler (hepsi isteğe bağlıdır).
+    property string developerText: ""
+    property string categoryKey: ""
+    property string categoryName: ""
+    property string subcategoryText: ""
+    property var sourceList: []
+    property string homeLabel: "Keşfet"
+    property var similarApps: []
+    property var appRecord: null
+    // Önizleme panelindeki "Kur" ile gelindiyse izinler okununca onay penceresi bir kez açılır.
+    property bool autoInstall: false
+    property bool autoInstallHandled: false
+    // QA: ağ olmadan görünümü denemek için sahte metadata/izin (yalnız --qa-fake-catalog).
+    property var qaInfo: null
+    property var qaPermissions: null
 
     // Reuse the window-owned backend. The detail view never creates a second manager.
     property var flatpak: null
@@ -19,10 +44,14 @@ Item {
     readonly property int permissionsRevision: flatpak ? flatpak.permissionsRevision : 0
     readonly property var info: {
         var revision = metadataRevision
+        if (qaInfo)
+            return qaInfo
         return flatpak ? flatpak.metadata(appData.id || "") : ({})
     }
     readonly property var permissions: {
         const revision = permissionsRevision
+        if (qaPermissions)
+            return qaPermissions
         return flatpak ? flatpak.permissionInfo(appData.id || "") : ({})
     }
     readonly property bool permissionsReady: permissions.status === "ready"
@@ -35,26 +64,71 @@ Item {
         const revision = inventoryRevision
         return flatpak ? flatpak.hasUpdate(appData.scope || "", appData.id || "") : false
     }
-    readonly property bool installable: userFlathub && flatpak && flatpak.isCatalogApp(appData.scope || "", appData.origin || "", appData.id || "")
+    // QA sahte kataloğunda (qaInfo) uygulama gerçek Flatpak kataloğunda yoktur; görünümü denemek için kurulabilir sayılır.
+    readonly property bool installable: userFlathub && (qaInfo !== null
+        || (flatpak && flatpak.isCatalogApp(appData.scope || "", appData.origin || "", appData.id || "")))
     readonly property bool userFlathub: appData.scope === "user" && appData.origin === "flathub"
     readonly property bool blocked: !flatpak || flatpak.busy || flatpak.loading || flatpak.outcomeUnknown
-    readonly property bool narrow: width < Math.max(660, metrics.fontPx(660))
-    readonly property int margin: Math.max(12, Math.min(36, Math.floor(width / 17)))
+    // Kur düğmesi kurulu olmayan her uygulamada görünür; koşullar sağlanmıyorsa
+    // devre dışı kalır ve nedeni düğmenin altında yazılır (düğmeyi gizlemek
+    // kullanıcıya "bu uygulama kurulamaz" yerine hiçbir ipucu vermiyordu).
+    readonly property string installBlockReason: {
+        if (installed)
+            return ""
+        if (!flatpak)
+            return "Flatpak arka ucu hazır değil."
+        if (!userFlathub)
+            return "Yalnızca kullanıcı kapsamındaki Flathub uygulamaları kurulabilir."
+        if (flatpak.outcomeUnknown)
+            return "Güvenlik kilidi etkin; önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
+        if (flatpak.busy)
+            return "Başka bir Flatpak işlemi sürüyor."
+        if (!installable)
+            return flatpak.loading ? "Flathub kataloğu okunuyor, birazdan kurulabilir."
+                                   : "Bu öğe seçili uygulama kataloğunda doğrulanmadı."
+        if (flatpak.loading)
+            return "Flatpak bilgileri okunuyor."
+        if (!permissionsReady)
+            return permissions.status === "error" ? "Uygulama izinleri okunamadı; daha sonra tekrar deneyin."
+                                                    : "Uygulama izinleri okunuyor..."
+        return ""
+    }
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
-
-    FlatpakScreenshotViewer {
-        id: screenshotViewer
-        screenshotUrls: page.info.screenshots || []
-        applicationName: page.appData.name || page.appData.id || "Flatpak"
-    }
 
     Component.onCompleted: {
         if (flatpak && appData.id && appData.origin === "flathub") {
             flatpak.requestMetadata(appData.id)
             flatpak.requestPermissions(appData.scope, appData.origin, appData.id)
         }
+        tryAutoInstall()
+    }
+
+    // "Kur" ile önizlemeden gelindiyse: izinler hazır ve işlem engeli yokken onay penceresini aç.
+    function tryAutoInstall() {
+        if (!autoInstall || autoInstallHandled || !installable || installed
+                || !permissionsReady || blocked)
+            return
+        autoInstallHandled = true
+        confirmAction("install")
+    }
+    onPermissionsReadyChanged: tryAutoInstall()
+    onBlockedChanged: tryAutoInstall()
+    onInstallableChanged: tryAutoInstall()
+
+    // Pencere düzeyindeki Escape önce açık pencereyi kapatsın.
+    function dismissOnEscape() {
+        if (screenshotViewer.opened) {
+            screenshotViewer.close()
+            return true
+        }
+        if (actionApproval.visible) {
+            actionApproval.close()
+            return true
+        }
+        return false
     }
 
     function actionDescription(action) {
@@ -135,359 +209,236 @@ Item {
         }
     }
 
-    ScrollView {
-        id: detailScroll
+    readonly property string flathubPage: appData.origin === "flathub" && appData.id
+        && /^[A-Za-z0-9][A-Za-z0-9_.-]{2,255}$/.test(appData.id)
+        ? "https://flathub.org/apps/" + encodeURIComponent(appData.id) : ""
+    readonly property string scopeText: appData.scope === "user" ? "Kullanıcı" : "Sistem"
+    // Kaynak adı: Flathub büyük harfle gösterilir, diğer kaynaklar olduğu gibi.
+    readonly property string originText: appData.origin === "flathub" ? "Flathub"
+                                         : (appData.origin || "Bilinmiyor")
+    readonly property var permissionChips: {
+        const text = permissions.summary || ""
+        return permissionsReady && text.length > 0 ? text.split(" · ") : []
+    }
+    // İzin bölümü yalnız bilgi varsa (okunuyor / okundu / okunamadı) gösterilir.
+    readonly property bool permissionsKnown: userFlathub
+        && (permissions.status === "loading" || permissions.status === "ready"
+            || permissions.status === "error")
+
+    readonly property var detailTags: {
+        const out = [{ text: "Flathub", kind: "neutral" }]
+        if (categoryName.length > 0)
+            out.push({ text: categoryName, kind: "accent" })
+        if (subcategoryText.length > 0)
+            out.push({ text: subcategoryText, kind: "neutral" })
+        if (installed)
+            out.push({ text: "Kurulu", kind: "positive" })
+        if (updatable && installed)
+            out.push({ text: "Güncelleme var", kind: "warning" })
+        return out
+    }
+
+    DetailScaffold {
+        id: scaffold
         anchors.fill: parent
-        clip: true
-        contentWidth: availableWidth
-        ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
-        ColumnLayout {
-            width: Math.max(0, detailScroll.availableWidth - page.margin * 2)
-            x: page.margin
-            y: page.margin
-            spacing: metrics.spaceMedium
+        appName: page.appData.name || page.appData.id || "Uygulama"
+        developer: page.developerText
+        iconUrl: page.info.iconUrl || (page.appRecord ? page.appRecord.iconUrl : "") || ""
+        summaryText: page.info.summary || ""
+        aboutText: page.info.description || page.info.summary || ""
+        categoryKey: page.categoryKey
+        categoryName: page.categoryName
+        homeLabel: page.homeLabel
+        tags: page.detailTags
+        stats: [
+            ["Sürüm", page.appData.version || ""],
+            ["Geliştirici", page.developerText],
+            ["Kapsam", page.scopeText],
+            ["Kaynak", page.originText]
+        ]
+        infoRows: [
+            ["Sürüm", page.appData.version || "Belirtilmemiş"],
+            ["Dal", page.appData.branch || "Belirtilmemiş"],
+            ["Kapsam", page.scopeText],
+            ["Kaynak", page.originText],
+            ["Durum", page.installed ? "Kurulu" : "Kurulu değil"],
+            ["Güncelleme", page.updatable ? "Mevcut" : "Yok veya bilinmiyor"],
+            ["Kategori", page.categoryName + (page.subcategoryText.length > 0
+                                              ? " › " + page.subcategoryText : "")],
+            ["Kimlik", page.appData.id || ""]
+        ]
+        links: page.flathubPage.length > 0 ? [["Flathub sayfası", page.flathubPage]] : []
+        screenshots: page.info.screenshots || []
+        screenshotsEmptyText: page.info.metadataStatus === "loading"
+            ? "Ekran görüntüleri yükleniyor..."
+            : page.info.metadataStatus === "error"
+              ? "Flathub görsel bilgileri alınamadı. Daha sonra tekrar deneyin."
+              : "Bu uygulamanın Flathub metadata kaydında gösterilebilir ekran görüntüsü bulunamadı."
+        similarApps: page.similarApps
+        sources: page.sourceList
+        currentSource: "flathub"
 
+        onBackRequested: page.backRequested()
+        onHomeRequested: page.homeRequested()
+        onCategoryRequested: function(key) { page.categoryRequested(key) }
+        onScreenshotRequested: function(index) { screenshotViewer.openAt(index) }
+        onSimilarRequested: function(app) { page.similarRequested(app) }
+        onSourcePicked: function(source) { page.sourceRequested(source) }
+
+        cta: [
             RowLayout {
-                Layout.fillWidth: true
-                spacing: metrics.spaceMedium
-                ThemedIconButton {
-                    text: "Flatpak listesine dön"
-                    themedIconName: "go-previous"
-                    Layout.preferredHeight: Math.max(42, metrics.fontPx(42))
-                    onClicked: page.backRequested()
-                }
-                Label {
-                    Layout.fillWidth: true
-                    font.family: metrics.systemFont.family
-                    font.pixelSize: metrics.fontPageTitle
-                    font.bold: true
-                    color: palette.windowText
-                    text: "Uygulama detayları"
-                    elide: Text.ElideRight
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: appHeader.implicitHeight + metrics.spaceLarge * 2
-                radius: metrics.radiusCard
-                color: palette.base
-                border.color: palette.mid
-
-                RowLayout {
-                    id: appHeader
-                    x: metrics.spaceLarge
-                    y: metrics.spaceLarge
-                    width: Math.max(0, parent.width - metrics.spaceLarge * 2)
-                    spacing: metrics.spaceMedium
-
-                    Rectangle {
-                        Layout.preferredWidth: Math.max(76, metrics.fontPx(76))
-                        Layout.preferredHeight: Math.max(76, metrics.fontPx(76))
-                        radius: metrics.radiusInner
-                        color: metrics.iconTileColor(palette.base, palette.text)
-                        border.color: metrics.iconTileBorderColor(palette.mid, palette.text)
-
-                        Image {
-                            id: appIcon
-                            anchors.centerIn: parent
-                            width: parent.width - 16
-                            height: parent.height - 16
-                            fillMode: Image.PreserveAspectFit
-                            asynchronous: true
-                            source: page.info.iconUrl || ""
-                            visible: status === Image.Ready
-                        }
-                        Label {
-                            anchors.centerIn: parent
-                            visible: appIcon.status !== Image.Ready
-                            text: (page.appData.name || page.appData.id || "?").slice(0, 1).toUpperCase()
-                            font.pixelSize: metrics.fontPx(34)
-                            font.bold: true
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: metrics.spaceCompact
-                        Label {
-                            Layout.fillWidth: true
-                            text: page.appData.name || page.appData.id || "Uygulama"
-                            font.family: metrics.systemFont.family
-                            font.pixelSize: metrics.fontPx(24)
-                            font.bold: true
-                            color: palette.text
-                            wrapMode: Text.WrapAnywhere
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: page.appData.id || ""
-                            font.pixelSize: metrics.fontSmall
-                            color: palette.windowText
-                            wrapMode: Text.WrapAnywhere
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: page.info.summary || "Flatpak uygulaması"
-                            font.pixelSize: metrics.fontBody
-                            color: palette.text
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
-            }
-
-            FlatpakOperationPanel {
-                Layout.fillWidth: true
-                manager: flatpak
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                visible: flatpak && flatpak.outcomeUnknown
-                implicitHeight: lockMessage.implicitHeight + 22
-                color: palette.base
-                radius: metrics.radiusPanel
-                border.color: palette.mid
-                Label {
-                    id: lockMessage
-                    x: 11; y: 11
-                    width: parent.width - 22
-                    font.bold: true
-                    text: "Güvenlik kilidi etkin. Önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: !page.installed && !page.installable
-                wrapMode: Text.WordWrap
-                color: palette.windowText
-                text: "Bu öğe seçili uygulama kataloğunda doğrulanmadı. Sürücü, codec ve çalışma ortamı uzantıları buradan kurulamaz."
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: !page.userFlathub
-                wrapMode: Text.WordWrap
-                color: palette.windowText
-                text: "v0.7.0: Sistem kapsamı ve diğer kaynaklar salt okunurdur. Yalnızca kullanıcı kapsamındaki Flathub uygulamaları değiştirilebilir."
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: page.userFlathub
-                text: "Flatpak izinleri"
-                font.pixelSize: metrics.fontSection
-                font.bold: true
-                color: palette.windowText
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.userFlathub
-                text: page.permissions.status === "loading"
-                    ? "İzinler okunuyor…"
-                    : (page.permissions.summary || page.permissions.text ||
-                       "İzin bilgileri henüz alınmadı.")
-                wrapMode: Text.WrapAnywhere
-                color: palette.windowText
-                font.pixelSize: metrics.fontSmall
-            }
-            ThemedActionButton {
-                Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                visible: page.userFlathub && page.permissionsReady
-                text: page.showPermissionDetails ? "İzin ayrıntılarını gizle" : "İzin ayrıntılarını göster"
-                onClicked: page.showPermissionDetails = !page.showPermissionDetails
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: page.userFlathub && page.showPermissionDetails
-                text: page.permissions.text || ""
-                wrapMode: Text.WrapAnywhere
-                color: palette.windowText
-                font.pixelSize: metrics.fontSmall
-            }
-            ThemedActionButton {
-                Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
-                visible: page.userFlathub && page.permissions.status === "error"
-                text: "İzinleri yeniden denetle"
-                onClicked: flatpak.requestPermissions(page.appData.scope,
-                                                      page.appData.origin,
-                                                      page.appData.id)
-            }
-
-            Flow {
-                Layout.fillWidth: true
-                width: parent.width
-                spacing: metrics.spaceNormal
-
+                spacing: RoTokens.spaceSm
                 ThemedActionButton {
-                    width: Math.max(130, metrics.fontPx(130))
-                    height: Math.max(44, metrics.fontPx(44))
-                    text: page.installed ? "Kurulu" : "Kur"
-                    accented: !page.installed
-                    visible: !page.installed && page.installable
+                    text: "Kur"
+                    accented: true
+                    visible: !page.installed
+                    // Güvenlik: kilit yokken ve izinler okunmuşken kurulabilir (+ diğer engeller).
                     enabled: !page.blocked && page.permissionsReady
+                             && page.installBlockReason.length === 0
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 7
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("install")
                 }
                 ThemedActionButton {
-                    width: Math.max(130, metrics.fontPx(130))
-                    height: Math.max(44, metrics.fontPx(44))
-                    text: "Çalıştır"
+                    text: "Aç"
+                    accented: true
                     visible: page.installed && page.userFlathub
-                    enabled: flatpak && !flatpak.busy
-                    onClicked: flatpak.launch(page.appData.scope, page.appData.id)
+                    enabled: page.flatpak && !page.flatpak.busy
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 7
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
+                    onClicked: page.flatpak.launch(page.appData.scope, page.appData.id)
                 }
                 ThemedActionButton {
-                    width: Math.max(130, metrics.fontPx(130))
-                    height: Math.max(44, metrics.fontPx(44))
                     visible: page.updatable && page.installed
                     text: "Güncelleme (salt okunur)"
                     enabled: false
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("update")
                 }
                 ThemedActionButton {
-                    width: Math.max(130, metrics.fontPx(130))
-                    height: Math.max(44, metrics.fontPx(44))
                     text: "Kaldır"
+                    outlined: true
                     visible: page.installed && page.userFlathub
                     enabled: !page.blocked
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("uninstall")
                 }
-            }
-
+            },
             Label {
+                // Kur devre dışıysa nedeni.
                 Layout.fillWidth: true
-                text: "Paket bilgileri"
-                font.pixelSize: metrics.fontSection
-                font.bold: true
-                color: palette.windowText
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: packageInfo.implicitHeight + 24
-                radius: metrics.radiusPanel
-                color: palette.base
-                border.color: palette.mid
-                GridLayout {
-                    id: packageInfo
-                    x: 12; y: 12
-                    width: Math.max(0, parent.width - 24)
-                    columns: page.narrow ? 1 : 2
-                    rowSpacing: metrics.spaceNormal
-                    columnSpacing: metrics.spaceLarge
-
-                    Label { Layout.fillWidth: true; text: "Kaynak: " + (page.appData.origin || "Bilinmiyor"); wrapMode: Text.WordWrap }
-                    Label { Layout.fillWidth: true; text: "Kapsam: " + (page.appData.scope === "user" ? "Kullanıcı" : "Sistem"); wrapMode: Text.WordWrap }
-                    Label { Layout.fillWidth: true; text: "Sürüm: " + (page.appData.version || "Belirtilmemiş"); wrapMode: Text.WordWrap }
-                    Label { Layout.fillWidth: true; text: "Dal: " + (page.appData.branch || "Belirtilmemiş"); wrapMode: Text.WordWrap }
-                    Label { Layout.fillWidth: true; text: "Durum: " + (page.installed ? "Kurulu" : "Kurulu değil"); wrapMode: Text.WordWrap }
-                    Label { Layout.fillWidth: true; text: "Güncelleme: " + (page.updatable ? "Mevcut" : "Yok veya bilinmiyor"); wrapMode: Text.WordWrap }
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: "Hakkında"
-                font.pixelSize: metrics.fontSection
-                font.bold: true
-                color: palette.windowText
-            }
-            Label {
-                Layout.fillWidth: true
-                text: page.info.description || page.info.summary
-                      || "Bu uygulama için ayrıntılı açıklama henüz sağlanmadı."
+                visible: !page.installed && page.installBlockReason.length > 0
+                text: page.installBlockReason
                 wrapMode: Text.WordWrap
-                font.pixelSize: metrics.fontBody
-                color: palette.windowText
+                color: page.secondaryText
+                font: Kirigami.Theme.smallFont
             }
+        ]
 
-            Label {
+        statusContent: [
+            FlatpakOperationPanel {
                 Layout.fillWidth: true
-                text: "Ekran görüntüleri"
-                font.pixelSize: metrics.fontSection
-                font.bold: true
-                color: palette.windowText
-            }
-            Label {
+                manager: page.flatpak
+            },
+            NoteBox {
                 Layout.fillWidth: true
-                visible: !page.info.screenshots || page.info.screenshots.length === 0
-                text: page.info.metadataStatus === "loading"
-                    ? "Ekran görüntüleri yükleniyor..."
-                    : page.info.metadataStatus === "error"
-                      ? "Flathub görsel bilgileri alınamadı. Daha sonra tekrar deneyin."
-                      : "Bu uygulamanın Flathub metadata kaydında gösterilebilir ekran görüntüsü bulunamadı."
-                color: palette.windowText
-                wrapMode: Text.WordWrap
+                warning: true
+                iconName: "dialog-warning"
+                text: page.flatpak && page.flatpak.outcomeUnknown
+                      ? "Güvenlik kilidi etkin. Önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
+                      : ""
+            },
+            Button {
+                visible: page.flatpak && page.flatpak.outcomeUnknown
+                text: "Flatpak ekranını aç"
+                icon.name: "go-next"
+                Accessible.name: "Kurtarma denetimi için Flatpak ekranını aç"
+                onClicked: page.recoveryRequested()
+            },
+            NoteBox {
+                Layout.fillWidth: true
+                text: !page.installed && !page.installable
+                      ? "Bu öğe seçili uygulama kataloğunda doğrulanmadı. Sürücü, codec ve çalışma ortamı uzantıları buradan kurulamaz."
+                      : ""
+            },
+            NoteBox {
+                Layout.fillWidth: true
+                text: !page.userFlathub
+                      ? "v0.7.0: Sistem kapsamı ve diğer kaynaklar salt okunurdur. Yalnızca kullanıcı kapsamındaki Flathub uygulamaları değiştirilebilir."
+                      : ""
             }
+        ]
 
-            ThemedActionButton {
-                Layout.preferredWidth: Math.max(160, metrics.fontPx(190))
-                Layout.preferredHeight: Math.max(42, metrics.fontPx(42))
-                visible: appData.origin === "flathub"
-                text: "Flathub sayfasını aç"
-                onClicked: {
-                    if (appData.id && /^[A-Za-z0-9][A-Za-z0-9_.-]{2,255}$/.test(appData.id))
-                        Qt.openUrlExternally("https://flathub.org/apps/" + encodeURIComponent(appData.id))
+        aboutContent: [
+            // İzinler: yalnız Flatpak izin bilgisi okunabildiyse gösterilir.
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: page.permissionsKnown
+                spacing: RoTokens.spaceSm
+                Kirigami.Heading {
+                    level: 2
+                    text: "İzinler"
+                    Layout.topMargin: RoTokens.spaceSm
                 }
-            }
-
-            Flickable {
-                id: gallery
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(208, metrics.fontPx(230))
-                visible: !!page.info.screenshots && page.info.screenshots.length > 0
-                contentWidth: galleryRow.width
-                contentHeight: height
-                clip: true
-                flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
-
-                Row {
-                    id: galleryRow
-                    height: gallery.height - 14
-                    spacing: metrics.spaceNormal
+                Label {
+                    Layout.fillWidth: true
+                    visible: page.permissions.status !== "ready"
+                    text: page.permissions.status === "loading"
+                          ? "İzinler okunuyor…"
+                          : (page.permissions.summary || "İzin bilgileri alınamadı.")
+                    wrapMode: Text.WordWrap
+                    color: page.secondaryText
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: RoTokens.spaceXs
+                    visible: page.permissionsReady
                     Repeater {
-                        model: page.info.screenshots || []
-                        delegate: Rectangle {
+                        model: page.permissionChips
+                        delegate: Tag {
                             required property string modelData
-                            required property int index
-                            width: Math.max(240, Math.min(gallery.width - 10, 405))
-                            height: galleryRow.height
-                            radius: metrics.radiusPanel
-                            color: palette.base
-                            border.color: palette.mid
-                            clip: true
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: 6
-                                asynchronous: true
-                                fillMode: Image.PreserveAspectFit
-                                source: modelData
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: screenshotViewer.openAt(index)
-                            }
+                            text: modelData
+                            kind: modelData.indexOf("Tüm aygıt") === 0 ? "warning" : "neutral"
                         }
                     }
                 }
-                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+                Label {
+                    Layout.fillWidth: true
+                    visible: page.permissionsReady && page.permissionChips.length === 0
+                    text: "Özel erişim bildirilmiyor."
+                    color: page.secondaryText
+                }
+                RowLayout {
+                    spacing: RoTokens.spaceSm
+                    ThemedActionButton {
+                        visible: page.permissionsReady
+                        text: page.showPermissionDetails ? "İzin ayrıntılarını gizle" : "İzin ayrıntılarını göster"
+                        onClicked: page.showPermissionDetails = !page.showPermissionDetails
+                    }
+                    ThemedActionButton {
+                        visible: page.permissions.status === "error"
+                        text: "İzinleri yeniden denetle"
+                        onClicked: page.flatpak.requestPermissions(page.appData.scope,
+                                                                   page.appData.origin,
+                                                                   page.appData.id)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: page.showPermissionDetails && page.permissionsReady
+                    text: page.permissions.text || ""
+                    wrapMode: Text.WrapAnywhere
+                    color: page.secondaryText
+                    font: Kirigami.Theme.fixedWidthFont
+                }
             }
+        ]
+    }
 
-            Label {
-                Layout.fillWidth: true
-                visible: flatpak && flatpak.operationLog.length > 0
-                text: "Son işlem günlüğü"
-                font.pixelSize: metrics.fontSection
-                font.bold: true
-            }
-
-            Item { Layout.fillWidth: true; Layout.preferredHeight: page.margin }
-        }
+    FlatpakScreenshotViewer {
+        id: screenshotViewer
+        screenshotUrls: page.info.screenshots || []
+        applicationName: page.appData.name || page.appData.id || "Flatpak"
     }
 }

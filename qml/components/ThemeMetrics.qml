@@ -1,5 +1,6 @@
 import QtQuick
 import RoStore 1.0
+import org.kde.kirigami as Kirigami
 import org.kde.kirigami.platform as Platform
 
 // Shared measurements for custom QML surfaces.
@@ -60,39 +61,56 @@ QtObject {
             return preferred
         if (contrastRatio(alternate, background) >= 4.5)
             return alternate
-        // Black or white always reaches at least 4.5:1 against opaque sRGB.
-        return luminance(background) > 0.179
-             ? Qt.rgba(0, 0, 0, 1)
-             : Qt.rgba(1, 1, 1, 1)
+        // İkisi de yetmiyorsa temanın verdiği iki renkten kontrastı yüksek olanı seç;
+        // sabit siyah/beyaz yazılmaz (Ro-Theme rehberi 01).
+        return contrastRatio(preferred, background) >= contrastRatio(alternate, background)
+             ? preferred
+             : alternate
     }
 
-    // Subtly separate app and repository artwork from equal-brightness
-    // surfaces in light KDE themes, while retaining dark-theme behavior.
-    // These are derived from the active palette, not hardcoded colors.
+    // Rolü olmayan yüzeyler: zemin ile metin renginin Ro token oranlarıyla karışımı
+    // (rehber 01 · COL-33). Renkler Kirigami.Theme rollerinden gelir; çağıran
+    // `Kirigami.Theme.backgroundColor` ve `Kirigami.Theme.textColor` verir.
+    function mixSurface(background, foreground, amount) {
+        return Kirigami.ColorUtils.linearInterpolation(background, foreground, amount)
+    }
+    function cardColor(background, foreground) {
+        return mixSurface(background, foreground, RoTokens.opacityMixCard)       // %7
+    }
+    function hoverColor(background, foreground) {
+        return mixSurface(background, foreground, RoTokens.opacityHover)         // %8
+    }
+    function pressedColor(background, foreground) {
+        return mixSurface(background, foreground, RoTokens.opacityMixPressed)    // %14
+    }
+    // İkincil metin: zemin + metin %72 (şemadaki ForegroundInactive karşılığı).
+    function secondaryTextColor(background, foreground) {
+        return mixSurface(background, foreground, RoMix.mixSecondaryText)
+    }
+
+    // Uygulama ve depo simgelerini açık temada eş parlaklıktaki yüzeylerden hafifçe
+    // ayırır; renkler etkin paletten türetilir, sabit değildir.
     function iconTileColor(base, foreground) {
-        return Qt.rgba(
-            base.r * 0.88 + foreground.r * 0.12,
-            base.g * 0.88 + foreground.g * 0.12,
-            base.b * 0.88 + foreground.b * 0.12,
-            1.0
-        )
+        return Kirigami.ColorUtils.linearInterpolation(base, foreground, 0.12)
     }
 
     function iconTileBorderColor(mid, foreground) {
-        return Qt.rgba(
-            mid.r * 0.70 + foreground.r * 0.30,
-            mid.g * 0.70 + foreground.g * 0.30,
-            mid.b * 0.70 + foreground.b * 0.30,
-            0.90
-        )
+        return Qt.alpha(Kirigami.ColorUtils.linearInterpolation(mid, foreground, 0.30), 0.90)
     }
 
-    readonly property real radiusUnit: Platform.Units.cornerRadius
-    readonly property real radiusBadge: radiusUnit * 2
-    readonly property real radiusControl: radiusUnit * 2.5
-    readonly property real radiusInner: radiusUnit * 3
-    readonly property real radiusPanel: radiusUnit * 3.5
-    readonly property real radiusCard: radiusUnit * 4.5
+    // Ro token köprüsü: yeni bileşenler köşe ve boşluğu buradan ya da doğrudan
+    // RoTokens'tan okur.
+    readonly property real tokenRadiusSm: RoTokens.radiusSm
+    readonly property real tokenRadiusMd: RoTokens.radiusMd
+    readonly property real tokenRadiusLg: RoTokens.radiusLg
+
+    // Köşeler RoTokens ölçeğinden (4 / 8 / 12 / 18); ölçek dışı değer yok.
+    readonly property real radiusUnit: RoTokens.radiusXs
+    readonly property real radiusBadge: RoTokens.radiusXs
+    readonly property real radiusControl: RoTokens.radiusSm
+    readonly property real radiusInner: RoTokens.radiusSm
+    readonly property real radiusPanel: RoTokens.radiusMd
+    readonly property real radiusCard: RoTokens.radiusMd
 
     readonly property real spaceUnit: Platform.Units.smallSpacing
     readonly property real spaceCompact: Platform.Units.smallSpacing

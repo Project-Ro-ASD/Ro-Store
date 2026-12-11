@@ -1,68 +1,59 @@
 import QtQuick
 import QtQuick.Controls
+import org.kde.kirigami as Kirigami
+import RoStore 1.0
 import "."
 
-// Reusable action button which follows the active Qt/KDE system palette.
-// "accented" marks the primary action; "outlined" keeps destructive
-// shortcuts neutral until the user confirms the operation.
+// Ro renklerini Kirigami.Theme'den okuyan eylem düğmesi. "accented" birincil eylemi
+// (vurgu rengi), "outlined" yıkıcı eylemleri vurgusuz bırakır. Kenar çizgisi yoktur;
+// yalnız klavye odağında halka çizilir (Ro-Theme rehberi 03). "wrapButtonText" uzun
+// etiketleri iki satıra sarar.
 KeyboardActionButton {
     id: control
 
     property bool accented: false
     property bool outlined: false
-    // Opt-in for pages with long localized action labels. Existing buttons
-    // elsewhere keep their original one-line behavior.
     property bool wrapButtonText: false
 
     hoverEnabled: true
+    // Düğme renk seti: zemin ve metin rolleri Button setinden gelir.
+    Kirigami.Theme.colorSet: Kirigami.Theme.Button
+    Kirigami.Theme.inherit: false
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: themePalette }
 
     readonly property color accentForeground: metrics.readableText(
-        themePalette.highlight, themePalette.highlightedText, themePalette.text)
+        Kirigami.Theme.highlightColor, Kirigami.Theme.highlightedTextColor,
+        Kirigami.Theme.textColor)
 
     readonly property color surfaceColor: accented
-        ? themePalette.highlight
+        ? Kirigami.Theme.highlightColor
         : outlined
-          ? themePalette.base
-          : themePalette.button
+          ? Kirigami.ColorUtils.linearInterpolation(
+                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.04)
+          : Kirigami.ColorUtils.linearInterpolation(
+                Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.06)
 
     readonly property color foregroundColor: accented
         ? accentForeground
-        : outlined
-          ? themePalette.text
-          : themePalette.buttonText
+        : Kirigami.Theme.textColor
 
     background: Rectangle {
-        radius: metrics.radiusControl
+        radius: RoTokens.radiusSm
+        color: Kirigami.ColorUtils.linearInterpolation(
+            control.surfaceColor, control.foregroundColor,
+            control.down ? RoTokens.opacityMixPressed
+                         : (control.hovered ? RoTokens.opacityHover : 0))
+        opacity: control.enabled ? 1 : RoTokens.opacityDisabled + 0.3
+        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
 
-        color: control.down
-            ? Qt.tint(control.surfaceColor, Qt.rgba(
-                themePalette.highlight.r,
-                themePalette.highlight.g,
-                themePalette.highlight.b,
-                0.24))
-            : control.hovered
-              ? Qt.tint(control.surfaceColor, Qt.rgba(
-                  themePalette.highlight.r,
-                  themePalette.highlight.g,
-                  themePalette.highlight.b,
-                  0.11))
-              : control.surfaceColor
-
-        border.width: control.activeFocus ? 3 : (control.outlined ? 1.5 : 1)
-        border.color: control.activeFocus
-            ? (control.accented ? control.accentForeground : themePalette.highlight)
-            : control.accented
-              ? themePalette.highlight
-              : themePalette.mid
-
-        opacity: control.enabled ? 1 : 0.52
-        antialiasing: true
-
-        Behavior on color {
-            ColorAnimation { duration: metrics.durationShort }
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            visible: control.visualFocus
+            color: "transparent"
+            border.width: 2
+            border.color: Kirigami.Theme.focusColor
         }
     }
 
@@ -73,8 +64,6 @@ KeyboardActionButton {
         opacity: control.enabled ? 1 : 0.65
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        // Restrict labels to the actual button bounds. Eliding the second
-        // line avoids drawing outside a compact button at high KDE DPI.
         wrapMode: control.wrapButtonText ? Text.WordWrap : Text.NoWrap
         maximumLineCount: control.wrapButtonText ? 2 : 1
         elide: Text.ElideRight

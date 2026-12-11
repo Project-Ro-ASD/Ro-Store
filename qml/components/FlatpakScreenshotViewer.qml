@@ -28,12 +28,10 @@ Popup {
     closePolicy: Popup.CloseOnEscape
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
 
     background: Rectangle {
         color: palette.window
-        border.color: palette.mid
-        border.width: 1
         radius: metrics.radiusPanel
     }
 
@@ -129,7 +127,6 @@ Popup {
             Layout.fillHeight: true
             radius: metrics.radiusInner
             color: palette.base
-            border.color: palette.mid
             clip: true
 
             Flickable {

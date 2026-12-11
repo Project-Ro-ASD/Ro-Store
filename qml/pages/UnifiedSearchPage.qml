@@ -19,7 +19,7 @@ Item {
     signal flatpakSelected(var app)
 
     ThemeMetrics { id: metrics }
-    SystemPalette { id: palette }
+    ThemePalette { id: palette }
     FedoraPackageModel { id: rpm }
 
     function searchAll() {

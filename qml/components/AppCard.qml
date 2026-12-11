@@ -1,4 +1,5 @@
 import QtQuick
+import org.kde.kirigami as Kirigami
 import QtQuick.Controls
 import QtQuick.Layouts
 import "."
@@ -12,23 +13,20 @@ Rectangle {
     readonly property color accentForeground: metrics.readableText(
         themePalette.highlight, themePalette.highlightedText, themePalette.text)
 
-    SystemPalette {
+    ThemePalette {
         id: themePalette
     }
 
     // System-controlled readable secondary labels (not QPalette.mid).
-    readonly property color secondaryText: Qt.rgba(
-        themePalette.text.r, themePalette.text.g, themePalette.text.b, 0.76)
-    readonly property color secondaryWindowText: Qt.rgba(
-        themePalette.windowText.r, themePalette.windowText.g, themePalette.windowText.b, 0.76)
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
+    readonly property color secondaryWindowText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     // Blend the active accent with the foreground to keep meaningful labels
     // colored but comfortable in both light and dark color schemes.
-    readonly property color mutedAccent: Qt.rgba(
-        themePalette.highlight.r * 0.6 + themePalette.text.r * 0.4,
-        themePalette.highlight.g * 0.6 + themePalette.text.g * 0.4,
-        themePalette.highlight.b * 0.6 + themePalette.text.b * 0.4,
-        1.0)
+    readonly property color mutedAccent: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.highlightColor, Kirigami.Theme.textColor, 0.4)
     property string titleText: ""
     property string summaryText: ""
     property string categoryText: ""
@@ -54,8 +52,6 @@ Rectangle {
     height: metrics.applicationCardHeight
     radius: metrics.radiusCard
     color: mouseArea.containsMouse ? themePalette.alternateBase : themePalette.base
-    border.color: mouseArea.containsMouse ? themePalette.highlight : themePalette.mid
-    border.width: 1
     antialiasing: true
     clip: false
 
@@ -151,8 +147,6 @@ Rectangle {
                 Layout.minimumHeight: 54
                 radius: metrics.radiusInner
                 color: metrics.iconTileColor(themePalette.base, themePalette.text)
-                border.width: 1
-                border.color: metrics.iconTileBorderColor(themePalette.mid, themePalette.text)
                 clip: true
                 antialiasing: true
 
@@ -202,8 +196,6 @@ Rectangle {
                     Layout.fillWidth: false
                     radius: metrics.radiusBadge
                     color: themePalette.button
-                    border.color: themePalette.mid
-                    border.width: 1
                     clip: true
 
                     Label {
@@ -288,17 +280,12 @@ Rectangle {
                 background: Rectangle {
                     radius: metrics.radiusControl
                     color: detailsButton.down
-                           ? Qt.tint(themePalette.text, Qt.rgba(themePalette.base.r,
-                                                                themePalette.base.g,
-                                                                themePalette.base.b, 0.22))
+                           ? Kirigami.ColorUtils.linearInterpolation(themePalette.text, themePalette.base, 0.22)
                            : detailsButton.hovered
-                             ? Qt.tint(themePalette.text, Qt.rgba(themePalette.base.r,
-                                                                  themePalette.base.g,
-                                                                  themePalette.base.b, 0.12))
+                             ? Kirigami.ColorUtils.linearInterpolation(themePalette.text, themePalette.base, 0.12)
                              : themePalette.text
                     // The white details button needs a blue focus outline.
                     border.width: detailsButton.activeFocus ? 3 : 0
-                    border.color: themePalette.highlight
                     antialiasing: true
 
                     Behavior on color {
@@ -338,16 +325,11 @@ Rectangle {
                 background: Rectangle {
                     radius: metrics.radiusControl
                     color: launchButton.down
-                           ? Qt.tint(themePalette.highlight, Qt.rgba(themePalette.base.r,
-                                                                     themePalette.base.g,
-                                                                     themePalette.base.b, 0.22))
+                           ? Kirigami.ColorUtils.linearInterpolation(themePalette.highlight, themePalette.base, 0.22)
                            : launchButton.hovered
-                             ? Qt.tint(themePalette.highlight, Qt.rgba(themePalette.base.r,
-                                                                       themePalette.base.g,
-                                                                       themePalette.base.b, 0.12))
+                             ? Kirigami.ColorUtils.linearInterpolation(themePalette.highlight, themePalette.base, 0.12)
                              : themePalette.highlight
                     border.width: launchButton.activeFocus ? 3 : 0
-                    border.color: card.accentForeground
                     antialiasing: true
 
                     Behavior on color {

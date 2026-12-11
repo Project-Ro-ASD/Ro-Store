@@ -1,4 +1,5 @@
 import QtQuick
+import org.kde.kirigami as Kirigami
 import QtQuick.Controls
 import "../components"
 import RoStore 1.0
@@ -8,23 +9,20 @@ Item {
 
     ThemeMetrics { id: metrics }
 
-    SystemPalette {
+    ThemePalette {
         id: themePalette
     }
 
     // System-controlled readable secondary labels (not QPalette.mid).
-    readonly property color secondaryText: Qt.rgba(
-        themePalette.text.r, themePalette.text.g, themePalette.text.b, 0.76)
-    readonly property color secondaryWindowText: Qt.rgba(
-        themePalette.windowText.r, themePalette.windowText.g, themePalette.windowText.b, 0.76)
+    readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
+    readonly property color secondaryWindowText: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
 
     // Blend the active accent with the foreground to keep meaningful labels
     // colored but comfortable in both light and dark color schemes.
-    readonly property color mutedAccent: Qt.rgba(
-        themePalette.highlight.r * 0.6 + themePalette.text.r * 0.4,
-        themePalette.highlight.g * 0.6 + themePalette.text.g * 0.4,
-        themePalette.highlight.b * 0.6 + themePalette.text.b * 0.4,
-        1.0)
+    readonly property color mutedAccent: Kirigami.ColorUtils.linearInterpolation(
+        Kirigami.Theme.highlightColor, Kirigami.Theme.textColor, 0.4)
     property var packageTransactionManager: null
 
     property bool narrow: width < Math.max(760, Math.ceil(760 * metrics.fontScale))
@@ -252,8 +250,6 @@ Item {
 
                 radius: metrics.radiusPanel
                 color: themePalette.base
-                border.color: page.secondaryText
-                border.width: 1
 
                 Text {
                     anchors.centerIn: parent
@@ -282,14 +278,24 @@ Item {
 
                 visible: tx !== null
 
+                // Kenar çubuğundaki indirme kartı ve uygulama sayfasıyla aynı hesap:
+                // yüzde, hız ve kalan süre üç yerde de aynı görünür.
+                TransferEstimator {
+                    id: activeEstimator
+                    transaction: activeCard.tx
+                }
+                readonly property bool percentKnown: tx !== null
+                    && tx.state !== PackageTransaction.Queued
+                    && tx.state !== PackageTransaction.Resolving
+                    && tx.state !== PackageTransaction.Ready
+                readonly property int shownPercent: percentKnown ? activeEstimator.percent : 0
+
                 x: page.sideMargin
                 width: page.contentWidth
                 height: visible ? (page.narrow ? 230 : 180) : 0
 
                 radius: metrics.radiusPanel
                 color: themePalette.base
-                border.color: page.secondaryText
-                border.width: 1
                 clip: true
 
                 Text {
@@ -332,23 +338,14 @@ Item {
                     height: 26
 
                     radius: metrics.radiusBadge
-                    color: themePalette.button
-                    border.color: themePalette.mid
-                    border.width: 1
+                    // Ray, kart zemininden ayrışsın (önceden aynı renkti; yalnız dolgu görünüyordu).
+                    color: Kirigami.ColorUtils.linearInterpolation(
+                        Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoTokens.opacityMixPressed)
                     clip: true
 
                     Rectangle {
-                        width: activeCard.tx
-                               ? Math.max(
-                                     0,
-                                     Math.min(
-                                         parent.width,
-                                         parent.width
-                                         * activeCard.tx.progress
-                                         / 100
-                                     )
-                                 )
-                               : 0
+                        width: Math.max(0, Math.min(parent.width,
+                                                    parent.width * activeCard.shownPercent / 100))
 
                         height: parent.height
                         radius: metrics.radiusBadge
@@ -364,11 +361,9 @@ Item {
                     Text {
                         anchors.centerIn: parent
 
-                        text: activeCard.tx
-                              ? "%" + activeCard.tx.progress
-                              : "%0"
+                        text: activeCard.percentKnown ? "%" + activeCard.shownPercent : "Hazırlanıyor"
 
-                        color: activeCard.tx && activeCard.tx.progress >= 65
+                        color: activeCard.shownPercent >= 55
                                ? themePalette.highlightedText
                                : themePalette.buttonText
                         font.family: metrics.systemFont.family
@@ -385,37 +380,14 @@ Item {
                     text: {
                         if (!activeCard.tx)
                             return ""
-
-                        if (activeCard.tx.totalBytes <= 0)
+                        if (!activeEstimator.hasBytes)
                             return "İndirme boyutu bekleniyor veya indirme gerekmiyor."
-
-                        var remaining = Math.max(
-                            0,
-                            Number(activeCard.tx.totalBytes)
-                            - Number(activeCard.tx.downloadedBytes)
-                        )
-
-                        return "İndirilen: "
-                               + page.formatBytes(activeCard.tx.downloadedBytes)
-                               + " / "
-                               + page.formatBytes(activeCard.tx.totalBytes)
-                               + "   •   Kalan: "
-                               + page.formatBytes(remaining)
-                               + (activeCard.tx.state === PackageTransaction.Downloading
-                                  ? "   •   Hız: "
-                                    + page.formatSpeed(
-                                        activeCard.tx.downloadSpeedBytesPerSecond
-                                      )
-                                  : "")
-                               + (activeCard.tx.state === PackageTransaction.Downloading
-                                  && activeCard.tx.downloadSpeedBytesPerSecond > 0
-                                  && remaining > 0
-                                  ? "   •   Tahmini: "
-                                    + page.formatEta(
-                                        remaining,
-                                        activeCard.tx.downloadSpeedBytesPerSecond
-                                      )
-                                  : "")
+                        return activeEstimator.sizeText
+                               + (activeEstimator.speedText.length > 0
+                                  ? "   •   " + activeEstimator.speedText : "")
+                               + (activeEstimator.etaText.length > 0
+                                  ? "   •   " + (activeEstimator.etaSeconds >= 0 ? "kalan " : "")
+                                    + activeEstimator.etaText : "")
                     }
 
                     color: themePalette.text
@@ -508,8 +480,6 @@ Item {
 
                 radius: metrics.radiusInner
                 color: themePalette.base
-                border.color: themePalette.button
-                border.width: 1
 
                 Text {
                     anchors.centerIn: parent
@@ -551,8 +521,6 @@ Item {
 
                     radius: metrics.radiusInner
                     color: themePalette.base
-                    border.color: themePalette.button
-                    border.width: 1
 
                     Text {
                         x: 18
@@ -674,15 +642,7 @@ Item {
                     radius: metrics.radiusInner
                     color: themePalette.base
 
-                    border.color: tx
-                                  && tx.state === PackageTransaction.Failed
-                                  ? themePalette.button
-                                  : tx
-                                    && tx.state === PackageTransaction.Cancelled
-                                    ? themePalette.button
-                                    : themePalette.button
 
-                    border.width: 1
 
                     Text {
                         x: 18
