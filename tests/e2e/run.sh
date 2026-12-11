@@ -6,6 +6,7 @@
 # Ortam:     E2E_RPM, E2E_BIG_RPM, E2E_FLATPAK_APP, E2E_MIN_APPS (bkz. README.md)
 #            E2E_ARGS  Qt Test'e geçirilecek ek argümanlar (örn. "a1_rpmInstall")
 #            E2E_PODMAN_ARGS  podman run'a ek argümanlar
+#            E2E_SKIP_RO_ASD  dolu ise ro-asd-beta tanılama aşaması atlanır
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,7 +44,7 @@ cleanup() {
     if [ "$KEEP" = 1 ]; then
         echo "--keep: konteynerler silinmedi ($NAME_ON $NAME_OFF)"; return
     fi
-    podman rm -f "$NAME_ON" "$NAME_OFF" >/dev/null 2>&1 || true
+    podman rm -f "$NAME_ON" "$NAME_OFF" "$NAME_ASD" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -96,7 +97,7 @@ run_suite() {   # run_suite <konteyner> <e2e-online|e2e-offline> <etiket>
     set +e
     # shellcheck disable=SC2086
     podman exec -u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/tmp/xdg-run \
-        -e E2E_RPM -e E2E_BIG_RPM -e E2E_FLATPAK_APP -e E2E_MIN_APPS \
+        -e E2E_RPM -e E2E_BIG_RPM -e E2E_FLATPAK_APP -e E2E_MIN_APPS -e E2E_RO_ASD_CASE \
         -w /home/tester "$name" sh -c \
         "mkdir -p /tmp/xdg-run /tmp/e2e-out && chmod 700 /tmp/xdg-run && \
          /build/$bin -o /tmp/e2e-out/$label.xml,junitxml -o -,txt ${E2E_ARGS:-}" \
@@ -107,7 +108,8 @@ run_suite() {   # run_suite <konteyner> <e2e-online|e2e-offline> <etiket>
     return "$rc"
 }
 
-RC_ON=0; RC_OFF=0
+RC_ON=0; RC_OFF=0; RC_ASD=0
+NAME_ASD="ro-store-e2e-roasd-$$"
 START=$(date +%s)
 
 if [ "$MODE" != offline ]; then
@@ -118,9 +120,26 @@ if [ "$MODE" != offline ]; then
         'cmake -S /src/tests/e2e -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build /build' \
         2>&1 | tee "$OUT/build.log" | tail -n 15
     [ "${PIPESTATUS[0]}" = 0 ] || { echo "DERLEME BAŞARISIZ (bkz. $OUT/build.log)" >&2; exit 3; }
-    for b in e2e-online e2e-offline; do podman cp "$NAME_ON:/build/$b" "$OUT/bin/$b"; done
+    for b in e2e-online e2e-offline e2e-roasd; do podman cp "$NAME_ON:/build/$b" "$OUT/bin/$b"; done
     log "Çevrimiçi testler (gerçek dnf5daemon + Fedora depoları + Flathub)"
     run_suite "$NAME_ON" e2e-online online || RC_ON=$?
+fi
+
+# Üretim ro-asd-beta deposu etkinken daemon davranışı (tanılama): önce anahtar
+# dosyaları YOKKEN, sonra VARKEN. Sıra önemli: anahtar bir kez içe aktarılınca
+# rpmdb'de kalır. Ayrı konteyner; çevrimiçi derlenen ikili kullanılır.
+if [ "$MODE" != offline ] && [ -z "${E2E_SKIP_RO_ASD:-}" ]; then
+    log "ro-asd-beta tanılama aşaması"
+    start_container "$NAME_ASD"
+    podman exec "$NAME_ASD" mkdir -p /build
+    podman cp "$OUT/bin/e2e-roasd" "$NAME_ASD:/build/e2e-roasd"
+    podman exec "$NAME_ASD" sh -c 'sed -i "/^\[ro-asd-beta\]/,/^$/ s/^enabled=0/enabled=1/" /etc/yum.repos.d/ro-asd.repo
+        mkdir -p /root/ro-keys && cp /etc/pki/rpm-gpg/*ro-asd /root/ro-keys/ && rm -f /etc/pki/rpm-gpg/*ro-asd'
+    E2E_RO_ASD_CASE=nokey E2E_ARGS="i1_roAsdBetaWithoutKeyIsReportedClearly" \
+        run_suite "$NAME_ASD" e2e-roasd roasd-nokey || RC_ASD=$?
+    podman exec "$NAME_ASD" sh -c 'cp /root/ro-keys/* /etc/pki/rpm-gpg/'
+    E2E_RO_ASD_CASE=key E2E_ARGS="i2_roAsdBetaWithKeyWorks" \
+        run_suite "$NAME_ASD" e2e-roasd roasd-key || RC_ASD=$?
 fi
 
 if [ "$MODE" != online ]; then
@@ -173,8 +192,8 @@ open(out + "/summary.txt", "w").write("\n".join(lines) + "\n")
 print("\n".join(lines))
 PY
 
-if [ "$RC_ON" != 0 ] || [ "$RC_OFF" != 0 ]; then
-    echo "BAŞARISIZ: çevrimiçi rc=$RC_ON, ağsız rc=$RC_OFF" >&2
+if [ "$RC_ON" != 0 ] || [ "$RC_OFF" != 0 ] || [ "$RC_ASD" != 0 ]; then
+    echo "BAŞARISIZ: çevrimiçi rc=$RC_ON, ağsız rc=$RC_OFF, ro-asd rc=$RC_ASD" >&2
     exit 1
 fi
 echo "TÜM TESTLER GEÇTİ"

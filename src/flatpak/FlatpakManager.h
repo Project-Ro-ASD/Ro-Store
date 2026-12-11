@@ -10,6 +10,8 @@
 #include <QLockFile>
 #include <memory>
 #include <QTimer>
+#include <QStringDecoder>
+#include <QVector>
 #include <QVariantList>
 
 class FlatpakManager : public QObject
@@ -119,6 +121,11 @@ private:
     void runTask(const Task &task);
     void finishTask(QProcess *process, int code, QProcess::ExitStatus status);
     void consumeOutput(QProcess *process);
+    // Kurulum için sahte terminal (pty): flatpak çıktı boruya giderken yüzde
+    // yazmaz, terminale yazarken "Installing i/N… %P" çizer.
+    QByteArray readPty();
+    QString feedTerminal(const QByteArray &raw);
+    void updateInstallProgress();
     void parseResponse(const QString &kind, const QByteArray &output);
     bool startMutation(const QString &kind, const QString &scope,
                        const QString &id, const QStringList &args);
@@ -137,6 +144,12 @@ private:
     QQueue<Task> m_queue;
     Task m_current;
     QByteArray m_capture;
+    int m_ptyMaster = -1;              // etkin kurulumun pty ana ucu (-1: boru kullanılıyor)
+    QByteArray m_ptyTail;              // ham çıktının son baytları (ilerleme ayrıştırması)
+    QString m_ptyLine;                 // henüz tamamlanmamış terminal satırı
+    QString m_ptyLastFrame;            // "\r" ile silinmeden önceki son dolu ilerleme karesi
+    QStringDecoder m_ptyDecoder{QStringDecoder::Utf8};
+    QVector<double> m_stepWeights;     // flatpak planındaki adım indirme boyutları
     bool m_truncated = false;
     bool m_available = false;
     bool m_loading = false;

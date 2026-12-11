@@ -8,16 +8,22 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusReply>
+#include <QDBusMetaType>
 #include <QDebug>
 #include <QMap>
 #include <QStringList>
 #include <QVariantMap>
 #include <QRegularExpression>
 #include <QSet>
+#include <mutex>
 
 namespace {
 
 constexpr auto DNF5_SERVICE = "org.rpm.dnf.v0";
+
+// Goal.resolve soğuk önbellekte depo metaverisini indirebilir; Qt D-Bus'un
+// 25 sn varsayılanı yetmez. Tüm çözümleme çağrıları aynı süreyi kullanır.
+constexpr int kGoalResolveTimeoutMs = 120000;
 constexpr auto DNF5_ROOT_PATH = "/org/rpm/dnf/v0";
 constexpr auto DNF5_SESSION_MANAGER = "org.rpm.dnf.v0.SessionManager";
 constexpr auto DNF5_BASE_INTERFACE = "org.rpm.dnf.v0.Base";
@@ -166,6 +172,10 @@ QList<QVariantMap> readTransactionItemArray(const QVariant &value)
 Dnf5Backend::Dnf5Backend(QObject *parent)
     : QObject(parent)
 {
+    // open_session "config" seçeneği a{ss} gönderir; tür bir kez kaydedilmeli.
+    // Kayıt main.cpp'ye bırakılırsa testler ve başka kullanımlar çöker.
+    static std::once_flag registerOnce;
+    std::call_once(registerOnce, []() { qDBusRegisterMetaType<QMap<QString, QString>>(); });
 }
 
 Dnf5Backend::~Dnf5Backend()
@@ -1109,7 +1119,7 @@ void Dnf5Backend::resolveSystemUpdates(const QStringList &exactNevras)
                     QStringLiteral("DNF5 bağımlılık çözücüsü kullanılamıyor."));
                 return;
             }
-            goal.setTimeout(120000);
+            goal.setTimeout(kGoalResolveTimeoutMs);
             auto *resolve = new QDBusPendingCallWatcher(
                 goal.asyncCall(QStringLiteral("resolve"), QVariantMap{
                     {QStringLiteral("interactive"), false}}), this);
@@ -1366,6 +1376,8 @@ void Dnf5Backend::resolveTransaction(
                         false
                     );
 
+                    goal.setTimeout(kGoalResolveTimeoutMs);
+
                     qInfo()
                         << "DNF5 RESOLVE START:"
                         << cleanName;
@@ -1397,12 +1409,23 @@ void Dnf5Backend::resolveTransaction(
                                 *resolveWatcher;
 
                             if (reply.isError()) {
-                                const QString error =
+                                QString error =
                                     QStringLiteral(
                                         "DNF5 resolve başarısız: %1"
                                     ).arg(
                                         reply.error().message()
                                     );
+                                // Etkin bir depo yüklenemezse (ör. Ro-ASD GPG anahtar
+                                // dosyaları /etc/pki/rpm-gpg altında yok) dnf5daemon
+                                // yalnızca bu kısa iletiyi verir; kullanıcıya yol göster.
+                                if (reply.error().message().contains(
+                                        QStringLiteral("Cannot load repositories"))) {
+                                    error += QStringLiteral(
+                                        "\nEtkin bir yazılım deposu yüklenemedi (ör. depo GPG "
+                                        "anahtarı eksik ya da depoya erişilemiyor). Kaynaklar "
+                                        "sayfasından ilgili depoyu kapatın ya da ro-asd-repos "
+                                        "paketini yeniden kurun.");
+                                }
 
                                 setLastError(error);
 
@@ -1611,6 +1634,46 @@ void Dnf5Backend::resolveTransaction(
                                 return;
                             }
 
+                            if (resolvedItems.isEmpty()) {
+                                // Çözümleme 0 öğe döndürdü (ör. kurulu olmayan paketin
+                                // kaldırılması, zaten kurulu paketin kurulması). Bunu
+                                // "başarılı" bir boş plan olarak sunmak yanıltıcıdır;
+                                // dnf5'in uyarısını da ekleyerek hataya çevir.
+                                QDBusInterface problems(
+                                    QString::fromLatin1(DNF5_SERVICE),
+                                    m_sessionPath,
+                                    QStringLiteral("org.rpm.dnf.v0.Goal"),
+                                    QDBusConnection::systemBus());
+                                const QDBusReply<QStringList> details =
+                                    problems.call(QStringLiteral("get_transaction_problems_string"));
+                                const QString explanation = details.isValid()
+                                    ? details.value().join(QStringLiteral("\n")).trimmed()
+                                    : QString();
+                                const bool isRemove = operation == TransactionOperation::Remove;
+                                QString error = isRemove
+                                    ? QStringLiteral("\"%1\" paketi kurulu değil; kaldırılacak bir şey yok.")
+                                          .arg(cleanName)
+                                    : QStringLiteral("\"%1\" için yapılacak bir işlem yok (paket zaten kurulu "
+                                                     "ya da bulunamadı).").arg(cleanName);
+                                if (!explanation.isEmpty())
+                                    error += QLatin1Char('\n') + explanation;
+
+                                setLastError(error);
+
+                                qWarning()
+                                    << "DNF5 RESOLVE EMPTY PLAN:"
+                                    << error;
+
+                                emit transactionResolveFailed(
+                                    operation,
+                                    cleanName,
+                                    error
+                                );
+
+                                resolveWatcher->deleteLater();
+                                return;
+                            }
+
                             setLastError(QString());
 
                             qInfo()
@@ -1693,6 +1756,7 @@ void Dnf5Backend::prepareLocalRpmTransaction(
                 return;
             }
             QDBusInterface goal(service, sessionPath, QStringLiteral("org.rpm.dnf.v0.Goal"), bus);
+            goal.setTimeout(kGoalResolveTimeoutMs);
             auto *resolveWatcher = new QDBusPendingCallWatcher(
                 goal.asyncCall(QStringLiteral("resolve"),
                                QVariantMap{{QStringLiteral("interactive"), false}}), this);

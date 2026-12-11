@@ -83,6 +83,18 @@ private slots:
                                       QStringLiteral("app.test.Test")));
     }
 
+    void parsesRemotesWithoutTrailingTabForEmptyOptions()
+    {
+        // Gerçek flatpak boş seçenek sütununda sondaki sekmeyi yazmaz (2 sütun).
+        qputenv("RO_STORE_TEST_MODE", "remotes-no-trailing-tab");
+        FlatpakManager manager(m_program, nullptr);
+        readInventory(manager);
+        qputenv("RO_STORE_TEST_MODE", "normal");
+        QVERIFY(manager.hasRemote(QStringLiteral("user"), QStringLiteral("flathub")));
+        QVERIFY(manager.isRemoteEnabled(QStringLiteral("user"), QStringLiteral("flathub")));
+        QVERIFY(manager.hasRemote(QStringLiteral("user"), QStringLiteral("disabled-test")));
+    }
+
     void changesUserRemoteAndRefreshesVerifiedState()
     {
         FlatpakManager manager(m_program, nullptr);
@@ -128,6 +140,44 @@ private slots:
         QVERIFY(!manager.outcomeUnknown());
         QVERIFY(!QFile::exists(m_journal));
         QVERIFY(!coordinator.occupied);
+    }
+
+    void installProgressIsMonotoneAndGrowsDuringInstall()
+    {
+        // flatpak yüzdeyi yalnız terminale çizer; kurulum sürerken yüzde artmalı,
+        // geri gitmemeli ve adımlar arası (1/2 -> 2/2) sıfırlanmamalı.
+        qputenv("RO_STORE_TEST_MODE", "pty-progress");
+        FakeCoordinator coordinator;
+        FlatpakManager manager(m_program, nullptr);
+        manager.setTransactionManager(&coordinator);
+        readInventory(manager);
+        readCatalog(manager);
+        QList<int> seen;
+        connect(&manager, &FlatpakManager::changed, &manager, [&]() {
+            if (manager.busy() && manager.progressAvailable())
+                seen << manager.operationProgress();
+        });
+        manager.install(QStringLiteral("user"), QStringLiteral("flathub"), QStringLiteral("app.test.Test"));
+        QTRY_VERIFY_WITH_TIMEOUT(!manager.busy() && !manager.loading() && !manager.verifying(), 15000);
+        qputenv("RO_STORE_TEST_MODE", "normal");
+        QVERIFY2(!manager.outcomeUnknown(), qPrintable(manager.operationLog()));
+        QVERIFY2(seen.size() >= 4, qPrintable(QStringLiteral("az örnek: %1").arg(seen.size())));
+        int last = -1;
+        for (int value : std::as_const(seen)) {
+            QVERIFY2(value >= last, qPrintable(QStringLiteral("ilerleme geriledi %1 -> %2").arg(last).arg(value)));
+            QVERIFY(value <= 99);
+            last = value;
+        }
+        QVERIFY2(seen.last() >= 80, qPrintable(QStringLiteral("son kurulum yüzdesi %1").arg(seen.last())));
+        QCOMPARE(manager.operationProgress(), 100);
+        // Plan tablosundaki boyutlar (90 MB + 10 MB) adım ağırlığıdır: 1. adım bitince ~%90.
+        bool nearNinety = false;
+        for (int value : std::as_const(seen))
+            nearNinety = nearNinety || (value >= 88 && value <= 92);
+        QVERIFY2(nearNinety, "adım ağırlığı indirme boyutuna göre uygulanmadı");
+        // Günlük kaçış dizisi ya da ilerleme karesi çöpü içermemeli, ama boş da olmamalı.
+        QVERIFY(!manager.operationLog().contains(QChar(0x1b)));
+        QVERIFY2(manager.operationLog().contains(QStringLiteral("Installing 2/2")), qPrintable(manager.operationLog()));
     }
 
     void failureKeepsJournalUntilReviewed()

@@ -62,9 +62,35 @@ Item {
         const revision = inventoryRevision
         return flatpak ? flatpak.hasUpdate(appData.scope || "", appData.id || "") : false
     }
-    readonly property bool installable: userFlathub && flatpak && flatpak.isCatalogApp(appData.scope || "", appData.origin || "", appData.id || "")
+    // QA sahte kataloğunda (qaInfo) uygulama gerçek Flatpak kataloğunda yoktur; görünümü denemek için kurulabilir sayılır.
+    readonly property bool installable: userFlathub && (qaInfo !== null
+        || (flatpak && flatpak.isCatalogApp(appData.scope || "", appData.origin || "", appData.id || "")))
     readonly property bool userFlathub: appData.scope === "user" && appData.origin === "flathub"
     readonly property bool blocked: !flatpak || flatpak.busy || flatpak.loading || flatpak.outcomeUnknown
+    // Kur düğmesi kurulu olmayan her uygulamada görünür; koşullar sağlanmıyorsa
+    // devre dışı kalır ve nedeni düğmenin altında yazılır (düğmeyi gizlemek
+    // kullanıcıya "bu uygulama kurulamaz" yerine hiçbir ipucu vermiyordu).
+    readonly property string installBlockReason: {
+        if (installed)
+            return ""
+        if (!flatpak)
+            return "Flatpak arka ucu hazır değil."
+        if (!userFlathub)
+            return "Yalnızca kullanıcı kapsamındaki Flathub uygulamaları kurulabilir."
+        if (flatpak.outcomeUnknown)
+            return "Güvenlik kilidi etkin; önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
+        if (flatpak.busy)
+            return "Başka bir Flatpak işlemi sürüyor."
+        if (!installable)
+            return flatpak.loading ? "Flathub kataloğu okunuyor, birazdan kurulabilir."
+                                   : "Bu öğe seçili uygulama kataloğunda doğrulanmadı."
+        if (flatpak.loading)
+            return "Flatpak bilgileri okunuyor."
+        if (!permissionsReady)
+            return permissions.status === "error" ? "Uygulama izinleri okunamadı; daha sonra tekrar deneyin."
+                                                    : "Uygulama izinleri okunuyor..."
+        return ""
+    }
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.72)
 
@@ -264,8 +290,8 @@ Item {
                 ThemedActionButton {
                     text: "Kur"
                     accented: true
-                    visible: !page.installed && page.installable
-                    enabled: !page.blocked && page.permissionsReady
+                    visible: !page.installed
+                    enabled: page.installBlockReason.length === 0
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 7
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("install")
@@ -294,6 +320,15 @@ Item {
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("uninstall")
                 }
+            },
+            Label {
+                // Kur devre dışıysa nedeni.
+                Layout.fillWidth: true
+                visible: !page.installed && page.installBlockReason.length > 0
+                text: page.installBlockReason
+                wrapMode: Text.WordWrap
+                color: page.secondaryText
+                font: Kirigami.Theme.smallFont
             }
         ]
 

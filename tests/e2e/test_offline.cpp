@@ -21,8 +21,7 @@ class RoStoreOfflineE2E : public QObject
 private slots:
     void initTestCase()
     {
-        // main.cpp bunu uygulama açılışında yapar; arka uç sınıfları ona dayanır.
-        qDBusRegisterMetaType<QMap<QString, QString>>();
+        // D-Bus meta türü kaydı arka uç sınıfının kendi kurulumunda yapılır.
         // Gerçekten ağsız olduğunu doğrula (deneme geçersiz kılar).
         const auto r = run(QStringLiteral("getent"), {QStringLiteral("hosts"), QStringLiteral("fedoraproject.org")}, 15000);
         QVERIFY2(r.code != 0, "ağ erişilebilir görünüyor; bu koşu --network=none ile çalışmalı");

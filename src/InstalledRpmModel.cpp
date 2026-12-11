@@ -6,6 +6,7 @@
 #ifdef RO_STORE_HAS_APPSTREAM
 #include <AppStreamQt/pool.h>
 #include <AppStreamQt/component.h>
+#include "AppStreamPoolGuard.h"
 #endif
 
 InstalledRpmModel::InstalledRpmModel(QObject *parent) : QObject(parent)
@@ -15,6 +16,7 @@ InstalledRpmModel::InstalledRpmModel(QObject *parent) : QObject(parent)
     pool->setFlags(AppStream::Pool::Flags(AppStream::Pool::FlagLoadOsCatalog)
                    | AppStream::Pool::FlagLoadOsMetainfo);
     connect(pool, &AppStream::Pool::loadFinished, this, [this, pool](bool success) {
+        AppStreamPoolGuard::markPoolLoadDone(pool);
         if (!success) return;
         for (const auto &component : pool->components()) {
             if (component.kind() != AppStream::Component::KindDesktopApp) continue;
@@ -53,6 +55,10 @@ void InstalledRpmModel::annotateApplications()
 
 InstalledRpmModel::~InstalledRpmModel()
 {
+#ifdef RO_STORE_HAS_APPSTREAM
+    // Eşzamansız AppStream yüklemesi sürerken yok edilirse çökmesin.
+    AppStreamPoolGuard::releasePoolsSafely(this);
+#endif
     if (m_process && m_process->state() != QProcess::NotRunning) {
         m_process->kill();
         m_process->waitForFinished(2000);

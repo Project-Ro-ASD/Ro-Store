@@ -39,15 +39,7 @@ elseif(TARGET AppStreamQt)
     target_compile_definitions(ro_store_core PUBLIC RO_STORE_HAS_APPSTREAM=1)
 endif()
 
-# FedoraPackageModel.cpp 'releasesPlain()' range-for'u Fedora 44 AppStreamQt ile
-# derlenmeyebilir; bkz. appstream_compat.h (yalnız e2e derlemesi için).
-if(TARGET AppStreamQt::AppStreamQt OR TARGET AppStreamQt)
-    if(EXISTS /usr/include/AppStreamQt/release-list.h)
-        target_compile_options(ro_store_core PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/appstream_compat.h)
-    endif()
-endif()
-
-foreach(t online offline)
+foreach(t online offline roasd)
     add_executable(e2e-${t} test_${t}.cpp)
     target_link_libraries(e2e-${t} PRIVATE ro_store_core Qt6::Test)
 endforeach()

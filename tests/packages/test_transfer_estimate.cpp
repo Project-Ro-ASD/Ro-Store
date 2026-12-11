@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <algorithm>
 
 #include "packages/TransferEstimate.h"
 
@@ -28,6 +29,62 @@ private slots:
         tracker.addSample(12000, 103 * 1024 * 1024);
         // Pencere (4 sn) içinde 10 sn -> 12 sn arası kalır: 2 MB / 2 sn.
         QCOMPARE(tracker.bytesPerSecond(), 1024.0 * 1024);
+    }
+
+    void trackerWeighsRecentSpeedOverWindowAverage()
+    {
+        // Düz pencere ortalaması 5 MB/sn verirdi; hız son saniyelerde 1 MB/sn'ye düştü.
+        Tracker tracker;
+        const quint64 mib = 1024 * 1024;
+        tracker.addSample(0, 0);
+        tracker.addSample(4000, 36 * mib);       // ilk evre ~9 MB/sn
+        for (int t = 5000; t <= 8000; t += 1000)
+            tracker.addSample(t, 36 * mib + (t - 4000) / 1000 * mib);   // sonra 1 MB/sn
+        const double plain = double(39 * mib) / 8.0;                      // düz ortalama ~4,9 MB/sn
+        QVERIFY(tracker.bytesPerSecond() < plain * 0.6);
+        QVERIFY(tracker.bytesPerSecond() > 1.0 * mib);
+    }
+
+    void trackerIsStableWithIrregularSampleSpacing()
+    {
+        // Aynı sabit hız (1 MB/sn), düzensiz örnek aralıklarıyla: sonuç değişmemeli.
+        Tracker tracker;
+        qint64 t = 0;
+        const int gaps[] = {30, 400, 90, 600, 20, 250, 700, 50, 300, 10, 800};
+        for (int gap : gaps) {
+            t += gap;
+            tracker.addSample(t, quint64(t) * 1024);   // 1024 bayt/ms
+        }
+        QVERIFY(qAbs(tracker.bytesPerSecond() - 1024.0 * 1000) < 1.0);
+    }
+
+    void etaAfterWarmupIsCloseToReality()
+    {
+        // Isınma (düşük hız) + hızlı evre + yavaşlama izi; ETA gerçeğe makul yakın olmalı.
+        struct Point { qint64 t; qulonglong bytes; };
+        const Point trace[] = {
+            {2750, 122880}, {3050, 196551}, {3350, 289909}, {3660, 700662}, {3955, 4264182},
+            {4554, 14184694}, {4857, 19719274}, {5353, 25704252}, {6355, 30217525},
+            {7256, 34331393}, {8135, 39273568}, {9057, 39474272}, {10250, 40154208},
+            {12056, 41583712}, {13858, 43320416}, {15352, 44930144}, {17158, 47338592},
+            {18355, 49296480}, {19308, 49543726},
+        };
+        const qulonglong total = 49543726;
+        const qint64 tEnd = 19308;
+        Tracker tracker;
+        QList<double> errors;
+        for (const Point &p : trace) {
+            tracker.addSample(p.t, p.bytes);
+            const double actual = (tEnd - p.t) / 1000.0;
+            if (p.t < 6000 || actual < 1.0)
+                continue;
+            const qint64 eta = etaSeconds(p.bytes, total, tracker.bytesPerSecond());
+            QVERIFY(eta >= 0);
+            errors.append(qAbs(eta - actual) / actual);
+        }
+        std::sort(errors.begin(), errors.end());
+        QVERIFY2(errors.at(errors.size() / 2) < 0.35,
+                 qPrintable(QStringLiteral("ETA bağıl hata medyanı %1").arg(errors.at(errors.size() / 2))));
     }
 
     void trackerResetsWhenCounterGoesBack()

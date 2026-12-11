@@ -75,12 +75,25 @@ double Tracker::bytesPerSecond() const
 
     const Sample &first = m_samples.constFirst();
     const Sample &last = m_samples.constLast();
-    const qint64 elapsed = last.timeMs - first.timeMs;
-    if (elapsed <= 0 || last.bytes < first.bytes)
+    if (last.timeMs - first.timeMs <= 0 || last.bytes < first.bytes)
         return 0.0;
 
-    return static_cast<double>(last.bytes - first.bytes) * 1000.0
-           / static_cast<double>(elapsed);
+    // Ardışık örnek çiftlerinin anlık hızları; ağırlık = süre * exp(-yaş/tau).
+    double weighted = 0.0;
+    double weightSum = 0.0;
+    for (qsizetype i = 1; i < m_samples.size(); ++i) {
+        const qint64 dt = m_samples.at(i).timeMs - m_samples.at(i - 1).timeMs;
+        if (dt <= 0)
+            continue;
+        const double rate = static_cast<double>(m_samples.at(i).bytes - m_samples.at(i - 1).bytes)
+                            * 1000.0 / static_cast<double>(dt);
+        const double age = static_cast<double>(last.timeMs - m_samples.at(i).timeMs);
+        const double weight = static_cast<double>(dt)
+                              * std::exp(-age / static_cast<double>(kEwmaTauMs));
+        weighted += rate * weight;
+        weightSum += weight;
+    }
+    return weightSum > 0.0 ? weighted / weightSum : 0.0;
 }
 
 qint64 etaSeconds(qulonglong downloaded, qulonglong total, double bytesPerSecond)

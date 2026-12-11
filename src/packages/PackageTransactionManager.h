@@ -143,6 +143,13 @@ private:
     void updateDownloadSpeed(qulonglong downloadedBytes);
     void resetDownloadSpeedTracking();
 
+    // İlerleme tek bir tekdüze 0-100 ölçeğindedir: indirme 0-90, RPM kurulumu
+    // 90-99 (indirilecek bayt yoksa kurulum 0-99), bitişte 100. Hiçbir çağrı
+    // ilerlemeyi geri götürmez.
+    void advanceProgress(int value);
+    void advanceDownloadProgress(int downloadPercent);
+    void advanceRpmProgress(double fraction);
+
     void resetAndReleaseActive();
     void releaseActiveAndStartNext();
     void cancelActiveFinished();
@@ -165,6 +172,8 @@ private:
     bool m_cancelRequested = false;
     bool m_resetInProgress = false;
     bool m_downloadOnlyPhase = false;
+    int m_rpmCompletedActions = 0;     // RPM aşamasında tamamlanan paket işlemleri
+    QString m_rpmCurrentNevra;
     QProcess *m_controlledDownload = nullptr;
     QTimer *m_downloadProgressTimer = nullptr;
     std::unique_ptr<QTemporaryDir> m_downloadDirectory;

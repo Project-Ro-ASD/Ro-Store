@@ -17,7 +17,7 @@ tests/e2e/run.sh --online-only   # yalnız çevrimiçi
 tests/e2e/run.sh --offline-only  # yalnız ağsız (--network=none)
 tests/e2e/run.sh --keep          # konteynerleri silme (hata ayıklama)
 E2E_ARGS="a1_rpmInstall" tests/e2e/run.sh --online-only   # tek test
-E2E_STRICT=1 tests/e2e/run.sh    # bilinen hatalar (XFAIL) gerçek hata sayılır
+E2E_STRICT=1 tests/e2e/run.sh    # CI için önerilen biçim (bilinen hata kalmadı; XFAIL yok)
 ```
 
 Gerekenler: `podman` (rootless yeterli), temel imaj `localhost/ro-store-build:f44`
@@ -30,7 +30,8 @@ depoları + Flathub). Ortam değişkenleri:
 | `E2E_BIG_RPM` | `golang` | ~47 MB indirme (hız/ETA testi) |
 | `E2E_FLATPAK_APP` | `org.gnome.Calculator` | Flathub uygulaması |
 | `E2E_MIN_APPS` | `20` | katalogda beklenen en az uygulama |
-| `E2E_STRICT` | boş | doluysa bilinen hatalar testi kırar |
+| `E2E_STRICT` | boş | geriye dönük uyum; artık XFAIL yoktur |
+| `E2E_SKIP_RO_ASD` | boş | doluysa ro-asd-beta tanılama aşaması atlanır |
 | `E2E_PODMAN_ARGS` | boş | `podman run`'a ek argümanlar |
 
 Çıktılar `tests/e2e/out/` altına yazılır: `online.xml` / `offline.xml` (JUnit),
@@ -66,14 +67,15 @@ depoları + Flathub). Ortam değişkenleri:
 |---|---|
 | `a0_coldCacheFirstResolve` | taze önbellekte ilk çözümleme D-Bus zaman aşımına takılmıyor |
 | `a1_rpmInstall` | kurulum dnf5daemon ile biter; durum sırası; bayt tutarlılığı (`downloaded <= total`, sonda eşit); hız > 0; `rpm -q` paketi görür |
-| `a1b_progressMonotoneAcrossPhases` | `progress` 0→100 aşamalar arası tekdüze |
+| `a1b_progressMonotoneAcrossPhases` | `progress` 0→100 aşamalar arası tekdüze (indirme 0-90, kurulum 90-99) |
 | `a2_installedRpmModelShowsPackage` | `InstalledRpmModel` yenilenince paket listede |
 | `e1_historyShowsInstall` | `SoftwareHistoryModel` dnf geçmişinde kurulumu gösterir (`loadDetails`) |
 | `a3_rpmRemove` | kaldırma çalışır; `rpm -q` ve model paketi bulamaz |
 | `c1/c2/c3` | ~47 MB indirmede örneklenen hız ile bildirilen hız ±%50; ETA azalan eğilim ve gerçek kalan süreyle uyum (`TransferEstimate` varsa) |
 | `d1_systemUpdates` | `SystemUpdateModel` güncellemeleri listeler, ad/yeni+eski sürüm/depo/mimari dolu |
 | `f1_catalogCategoriesAndIcons` | `FedoraPackageModel` + AppStream: en az N uygulamada kategori ve ikon, kategori süzgeci |
-| `g1/g2` | var olmayan paket kurma/kaldırma: çökmeden, anlamlı hata, yönetici sonraki işleme hazır |
+| `f0_modelsDestroyedDuringAsyncLoadDoNotCrash` | eşzamansız AppStream yüklemesi sürerken modeller yok edilince çökme yok |
+| `g1/g2` | var olmayan paket kurma / kurulu olmayan paketi kaldırma: Failed + anlamlı hata, yönetici sonraki işleme hazır |
 | `b0_addFlathubWithRealFlatpak` | gerçek flatpak ile Flathub ekleme ve tanınması |
 | `b1_flatpakInstallRemove` | Flathub (kullanıcı kapsamı) katalog, kurulum, `flatpak list` doğrulaması, ilerleme, kaldırma |
 | `e2_flatpakHistory` | flatpak geçmişinde kurulum |
@@ -82,17 +84,19 @@ Ağsız (`e2e-offline`, `podman run --network=none`): RPM kurulumu, güncelleme
 sorgusu, katalog sorgusu ve Flathub ekleme çökmeden/askıda kalmadan anlamlı
 hata bildirir.
 
-### Bilinen hatalar (XFAIL)
+### Ro-ASD deposu (tanılama aşaması)
 
-Ro-Store'daki gerçek hatalar `verifyOrKnownBug` ile "beklenen başarısızlık"
-(XFAIL) olarak işaretlidir: paket yeşil kalır, çıktıda `XFAIL` satırı görünür.
-Hata düzeltilince test normal geçer. `E2E_STRICT=1` ile hata olarak kırılırlar.
-Ayrıntılar için bu çalışmanın raporuna bakın.
+Üretim `ro-asd-beta` deposu (`skip_if_unavailable=0`, `repo_gpgcheck=1`) yalnız bu
+aşamada, ayrı bir konteynerde etkinleştirilir (`e2e-roasd`, iki test):
 
-`b1`, bilinen `flatpak remotes` ayrıştırma hatasından bağımsız kalmak için
-`flatpak-tabfix.sh` sarmalayıcısını kullanır (gerçek flatpak'ı çalıştırır, yalnız
-`remotes` çıktısına eksik sondaki sekmeyi ekler); gerçek ikiliyle davranış
-`b0`'da ayrıca sınanır.
+| Test | Doğrulanan |
+|---|---|
+| `i1_roAsdBetaWithoutKeyIsReportedClearly` | `/etc/pki/rpm-gpg/*ro-asd` anahtar dosyaları YOKKEN dnf5daemon her işlemde `Cannot load repositories` verir; Ro-Store çökmeden, `ro-asd-repos` yönlendirmesiyle bildirir |
+| `i2_roAsdBetaWithKeyWorks` | anahtar dosyaları VARKEN daemon anahtarı kendisi içe aktarır, depo yüklenir, işlemler normal çalışır |
+
+Kök neden Ro-Store'da değil, paketleme/altyapıdadır: anahtar dosyalarını
+`ro-asd-repos` paketi sağlamalıdır. Ayrıca `beta` ve `stable` kanal
+anlık görüntülerinde `store/catalog.json` 404 verir (yalnız `dev`'de var).
 
 ## Süre ve boyut
 
@@ -109,9 +113,9 @@ Fedora/Flathub içeriği değişirse sayılar kayabilir.
 - Yalnız C++ çekirdeği; QML arayüzü, tepsi, çevrimdışı sistem yükseltmesi
   (`SystemOfflineUpgrade`) ve `SourceManager` (pkexec yardımcısı) kapsam dışı.
 - Polkit kuralı onay penceresini atlar; gerçek kimlik doğrulama akışı sınanmaz.
-- `InstalledRpmModel`/`FedoraPackageModel` testlerde bilerek sızdırılır
-  (kurucudaki eşzamansız AppStream yüklemesi bitmeden yok edilince çöküyor).
+- ETA doğruluk eşiği (`c3`) yalnız ağ indirmesi >= 6 sn sürdüğünde uygulanır;
+  hızlı ağda indirme hız yükselme evresinde biter ve yalnız eğilim doğrulanır.
+  Doğruluk ayrıca `tests/packages/test_transfer_estimate.cpp` içinde gerçek bir
+  izle sınanır.
 - Hız/ETA karşılaştırması ağ hızına duyarlıdır; çok kısa (<1-2 sn) indirmelerde
   ilgili alt test `SKIP` olur.
-- `src/FedoraPackageModel.cpp`, Fedora 44 AppStreamQt ile doğrudan
-  derlenmeyebilir; e2e derlemesi `appstream_compat.h` ile bunu aşar.

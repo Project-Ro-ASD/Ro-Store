@@ -103,8 +103,12 @@ PackageTransactionManager::PackageTransactionManager(
                 totalDownloadBytes
             );
 
-            m_activeTransaction->setDownloadedBytes(0);
-            m_activeTransaction->setProgress(0);
+            // Yeni çözümlenen işlem 0'dan başlar; çözümleme sırasında geri sıçrama yok.
+            if (m_activeTransaction->state() != PackageTransaction::State::Downloading
+                && m_activeTransaction->state() != PackageTransaction::State::Running) {
+                m_activeTransaction->setDownloadedBytes(0);
+                m_activeTransaction->setProgress(0);
+            }
 
             if (!m_downloadSpeedTimer.isValid()) {
                 m_lastSpeedSampleBytes = 0;
@@ -181,6 +185,7 @@ PackageTransactionManager::PackageTransactionManager(
         if (!m_activeTransaction || m_cancelRequested || m_outcomeUncertain)
             return;
         m_rpmPhaseStarted = true;
+        advanceDownloadProgress(100);   // indirme bitti: ölçekte 90'a ulaş
         m_activeTransaction->setState(PackageTransaction::State::Running);
         m_activeTransaction->appendTechnicalLog(QStringLiteral(
             "Paketler yerel dosyalardan doğrulandı. RPM uygulanıyor (internet indirmesi kapalı)."));
@@ -240,6 +245,7 @@ PackageTransactionManager::PackageTransactionManager(
                 m_activeTransaction->appendTechnicalLog(QStringLiteral(
                     "İndirme tamamlandı, şimdi RPM aşamasına geçiliyor."));
                 m_rpmPhaseStarted = true;
+                advanceDownloadProgress(100);   // indirme bitti: ölçekte 90'a ulaş
                 m_activeTransaction->setState(PackageTransaction::State::Running);
                 m_backend->executeResolvedTransaction(false);
                 return;
@@ -350,8 +356,13 @@ PackageTransactionManager::PackageTransactionManager(
                 totalDownloadBytes
             );
 
-            m_activeTransaction->setDownloadedBytes(0);
-            m_activeTransaction->setProgress(0);
+            // Paralel indirmelerde yeni bir paketin başlaması toplamı sıfırlamaz;
+            // bayt ve ilerleme yalnızca ileri gider.
+            qulonglong downloadedAtStart = 0;
+            for (auto it = m_downloadedById.cbegin(); it != m_downloadedById.cend(); ++it)
+                downloadedAtStart += it.value();
+            m_activeTransaction->setDownloadedBytes(
+                qMax(downloadedAtStart, m_activeTransaction->downloadedBytes()));
 
             m_activeTransaction->setState(
                 PackageTransaction::State::Downloading
@@ -432,9 +443,7 @@ PackageTransactionManager::PackageTransactionManager(
                         )
                     );
 
-                m_activeTransaction->setProgress(
-                    percent
-                );
+                advanceDownloadProgress(percent);
             }
         }
     );
@@ -504,9 +513,7 @@ PackageTransactionManager::PackageTransactionManager(
                         )
                     );
 
-                m_activeTransaction->setProgress(
-                    percent
-                );
+                advanceDownloadProgress(percent);
             }
 
             qInfo()
@@ -538,6 +545,11 @@ PackageTransactionManager::PackageTransactionManager(
                 ->setDownloadSpeedBytesPerSecond(0);
 
             resetDownloadSpeedTracking();
+
+            // Yeni bir paket işlemi başladıysa öncekini tamamlanmış say.
+            if (!m_rpmCurrentNevra.isEmpty() && m_rpmCurrentNevra != nevra)
+                ++m_rpmCompletedActions;
+            m_rpmCurrentNevra = nevra;
 
             m_activeTransaction->setState(
                 PackageTransaction::State::Running
@@ -573,9 +585,14 @@ PackageTransactionManager::PackageTransactionManager(
                     )
                 );
 
-            m_activeTransaction->setProgress(
-                percent
-            );
+            // Paket başına yüzde, işlemdeki tüm paketler üzerinden birleştirilir.
+            if (m_rpmCurrentNevra != nevra) {
+                if (!m_rpmCurrentNevra.isEmpty())
+                    ++m_rpmCompletedActions;
+                m_rpmCurrentNevra = nevra;
+            }
+            const int items = qMax(1, m_activeTransaction->resolvedItemCount());
+            advanceRpmProgress((m_rpmCompletedActions + percent / 100.0) / items);
 
             qInfo()
                 << "TRANSACTION RPM PROGRESS:"
@@ -1167,6 +1184,33 @@ void PackageTransactionManager::cleanupControlledDownload()
     m_controlledProcessKilled = false;
 }
 
+void PackageTransactionManager::advanceProgress(int value)
+{
+    if (!m_activeTransaction)
+        return;
+    // Bitiş (100) yalnız finishActive() ile verilir; geri gitme yok.
+    const int bounded = qBound(0, value, 99);
+    if (bounded > m_activeTransaction->progress())
+        m_activeTransaction->setProgress(bounded);
+}
+
+void PackageTransactionManager::advanceDownloadProgress(int downloadPercent)
+{
+    if (!m_activeTransaction)
+        return;
+    // İndirilecek bayt yoksa indirme aşaması ölçekte pay almaz.
+    const int share = m_activeTransaction->totalBytes() > 0 ? 90 : 0;
+    advanceProgress(qBound(0, downloadPercent, 100) * share / 100);
+}
+
+void PackageTransactionManager::advanceRpmProgress(double fraction)
+{
+    if (!m_activeTransaction)
+        return;
+    const int base = m_activeTransaction->totalBytes() > 0 ? 90 : 0;
+    advanceProgress(base + static_cast<int>(qBound(0.0, fraction, 1.0) * (99 - base)));
+}
+
 void PackageTransactionManager::refreshControlledDownloadProgress()
 {
     if (!m_activeTransaction || !m_downloadDirectory)
@@ -1181,7 +1225,7 @@ void PackageTransactionManager::refreshControlledDownloadProgress()
     m_activeTransaction->setDownloadedBytes(bytes);
     const auto total = m_activeTransaction->totalBytes();
     if (total)
-        m_activeTransaction->setProgress(static_cast<int>(qMin<qulonglong>(99, bytes * 100 / total)));
+        advanceDownloadProgress(static_cast<int>(qMin<qulonglong>(100, bytes * 100 / total)));
     updateDownloadSpeed(bytes);
 }
 
@@ -1566,6 +1610,8 @@ void PackageTransactionManager::releaseActiveAndStartNext()
     m_cancelRequested = false;
     m_downloadOnlyPhase = false;
     m_rpmPhaseStarted = false;
+    m_rpmCompletedActions = 0;
+    m_rpmCurrentNevra.clear();
 
     m_downloadedById.clear();
     m_downloadTotalById.clear();

@@ -9,19 +9,28 @@
 // verilir, böylece birim testi gerçek zaman beklemeden yazılabilir.
 namespace TransferEstimate {
 
-// Kayan pencere üzerinden ortalama hız hesaplayan izleyici.
+// Kayan pencere üzerinde zaman ağırlıklı (üstel) hız hesaplayan izleyici.
 // Örnekler (zaman ms, toplam indirilen bayt) olarak eklenir. Pencere dışına
 // düşen örnekler atılır; bayt sayacı geri giderse (yeni indirme) izleyici
 // sıfırlanır.
+//
+// Düz pencere ortalaması kısa ve hızlı indirmelerde başlangıçtaki yavaş
+// (ısınma) evresini ya da sonradan düşen hızı uzun süre taşır ve ETA'yı
+// bozar. Bu yüzden ardışık örnekler arasındaki anlık hızlar, ağırlığı
+// süre * exp(-yaş / kEwmaTauMs) olan ortalamayla birleştirilir: yakın geçmiş
+// baskındır, örnek aralığı düzensiz olsa da sonuç kararlıdır. Pencerede
+// yalnızca iki örnek varsa sonuç düz ortalamaya eşittir.
 class Tracker
 {
 public:
+    static constexpr qint64 kEwmaTauMs = 1500;
+
     explicit Tracker(qint64 windowMs = 8000);
 
     void reset();
     void addSample(qint64 timeMs, qulonglong bytes);
 
-    // Pencere içindeki ilk ve son örnek arasındaki ortalama hız (bayt/sn).
+    // Pencere içindeki örneklerden üstel ağırlıklı hız (bayt/sn).
     // En az iki örnek ve sıfırdan büyük süre yoksa 0 döner.
     double bytesPerSecond() const;
 

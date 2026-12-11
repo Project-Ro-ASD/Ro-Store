@@ -112,8 +112,6 @@ static int checkImageWithQt(const QString &rawUrl)
 
 int main(int argc, char *argv[])
 {
-    qDBusRegisterMetaType<QMap<QString, QString>>();
-
     QApplication app(argc, argv);
     const QStringList args = app.arguments();
     const int qaIndex = args.indexOf(QStringLiteral("--qa-image-check"));

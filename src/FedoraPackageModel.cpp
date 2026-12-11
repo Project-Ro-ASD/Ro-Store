@@ -136,6 +136,7 @@ void FedoraPackageModel::saveMetadataCache() const
 #include <AppStreamQt/image.h>
 #include <AppStreamQt/release.h>
 #include <AppStreamQt/release-list.h>
+#include "AppStreamPoolGuard.h"
 #endif
 
 namespace {
@@ -163,6 +164,10 @@ FedoraPackageModel::FedoraPackageModel(QObject *parent)
 
 FedoraPackageModel::~FedoraPackageModel()
 {
+#ifdef RO_STORE_HAS_APPSTREAM
+    // Eşzamansız AppStream yüklemesi sürerken yok edilirse çökmesin.
+    AppStreamPoolGuard::releasePoolsSafely(this);
+#endif
     // The owner may be destroyed while queries are still pending, for example
     // when Ro-Store is closed just after opening the Fedora catalog.
     for (QProcess *process : findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -704,6 +709,7 @@ void FedoraPackageModel::startMetadataLoad()
                    | AppStream::Pool::FlagLoadOsMetainfo);
     qInfo() << "APPSTREAM METADATA LOAD START";
     connect(pool, &AppStream::Pool::loadFinished, this, [this, pool](bool success) {
+        AppStreamPoolGuard::markPoolLoadDone(pool);
         if (!success) {
             qWarning() << "APPSTREAM METADATA UNAVAILABLE:" << pool->lastError();
             return; // Existing Fedora RPM catalog remains fully functional.
