@@ -293,7 +293,9 @@ Item {
                     text: "Kur"
                     accented: true
                     visible: !page.installed
-                    enabled: page.installBlockReason.length === 0
+                    // Güvenlik: kilit yokken ve izinler okunmuşken kurulabilir (+ diğer engeller).
+                    enabled: !page.blocked && page.permissionsReady
+                             && page.installBlockReason.length === 0
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 7
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("install")
