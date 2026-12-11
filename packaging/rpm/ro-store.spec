@@ -14,6 +14,8 @@ BuildRequires:  gcc-c++
 BuildRequires:  qt6-qtbase-devel
 BuildRequires:  qt6-qtdeclarative-devel
 BuildRequires:  appstream-qt-devel
+BuildRequires:  kf6-knotifications-devel
+BuildRequires:  systemd-rpm-macros
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 Requires:       dnf5
@@ -22,6 +24,7 @@ Requires:       dnf5daemon-server
 Requires:       dnf5daemon-server-polkit
 Requires:       polkit
 Requires:       kf6-kirigami
+Requires:       kf6-knotifications
 
 %description
 Ro-Store is the graphical application store for Ro-ASD. It supports RPM and
@@ -45,6 +48,12 @@ DESTDIR=%{buildroot} cmake --install build
 desktop-file-validate build/org.projectro.RoStore.desktop
 appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
+%post
+%systemd_user_post ro-store-update-check.timer
+
+%preun
+%systemd_user_preun ro-store-update-check.timer
+
 %files
 %license LICENSE
 %doc docs/releases/v1.2.3.md
@@ -53,6 +62,10 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/applications/org.projectro.RoStore.desktop
 %{_datadir}/metainfo/org.projectro.RoStore.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/ro-store.svg
+%{_datadir}/knotifications6/org.projectro.RoStore.notifyrc
+%{_userunitdir}/ro-store-update-check.service
+%{_userunitdir}/ro-store-update-check.timer
+%{_userpresetdir}/80-ro-store.preset
 %{_datadir}/polkit-1/actions/org.projectro.RoStore.repository.policy
 
 %changelog
