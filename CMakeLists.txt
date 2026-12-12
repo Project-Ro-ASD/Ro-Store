@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.2.3
+    VERSION 1.2.4
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -75,6 +75,11 @@ qt_add_executable(ro-store
     src/sources/SourceManager.cpp
     src/packages/backends/Dnf5Backend.h
     src/packages/backends/Dnf5Backend.cpp
+    src/navigation/NavigationRules.h
+    src/navigation/NavigationService.h
+    src/navigation/NavigationService.cpp
+    src/navigation/PackageLookup.h
+    src/navigation/PackageLookup.cpp
 )
 
 qt_add_executable(ro-store-repo-helper
@@ -234,6 +239,17 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
 )
 
+# Navigation1 oturum D-Bus aktivasyonu: Ro-Store kapalıyken gelen gezinme isteği uygulamayı açar.
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.service.in
+    ${CMAKE_CURRENT_BINARY_DIR}/org.projectro.RoStore.service
+    @ONLY
+)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/org.projectro.RoStore.service
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services
+)
+
 set(CPACK_GENERATOR "RPM")
 
 set(CPACK_PACKAGE_NAME "ro-store")
@@ -326,4 +342,27 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-rpm-progress-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-rpm-progress-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME rpm-progress COMMAND ro-store-rpm-progress-test)
+
+    # Navigation1: özel bir oturum veriyolunda gerçek D-Bus çağrılarıyla sınanır.
+    qt_add_executable(ro-store-navigation-test
+        tests/navigation/test_navigation.cpp
+        src/navigation/NavigationRules.h
+        src/navigation/NavigationService.cpp
+        src/navigation/NavigationService.h
+        src/navigation/PackageLookup.cpp
+        src/navigation/PackageLookup.h
+    )
+    target_include_directories(ro-store-navigation-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(ro-store-navigation-test PRIVATE
+        RO_STORE_TEST_FAKE_DNF="${CMAKE_CURRENT_SOURCE_DIR}/tests/navigation/fake_dnf5.py"
+        RO_STORE_TEST_FAKE_RPM="${CMAKE_CURRENT_SOURCE_DIR}/tests/navigation/fake_rpm.py"
+        RO_STORE_TEST_INTROSPECTION="${CMAKE_CURRENT_SOURCE_DIR}/docs/navigation/org.projectro.RoStore.Navigation1.xml")
+    target_link_libraries(ro-store-navigation-test PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
+    find_program(RO_STORE_DBUS_RUN_SESSION dbus-run-session)
+    if(RO_STORE_DBUS_RUN_SESSION)
+        add_test(NAME navigation
+            COMMAND ${RO_STORE_DBUS_RUN_SESSION} -- $<TARGET_FILE:ro-store-navigation-test>)
+    else()
+        add_test(NAME navigation COMMAND ro-store-navigation-test)
+    endif()
 endif()

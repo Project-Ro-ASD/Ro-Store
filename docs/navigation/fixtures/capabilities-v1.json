@@ -1,0 +1,7 @@
+{
+  "case": "capabilities-v1",
+  "call": {"method": "GetCapabilities", "args": []},
+  "reply": {"type": "return", "signature": "uas",
+            "values": [1, ["open_package", "open_search", "repository_hint"]]},
+  "client_expectation": "contractVerified=true, status=package_handoff_supported"
+}

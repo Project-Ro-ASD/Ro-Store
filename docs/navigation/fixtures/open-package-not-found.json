@@ -1,0 +1,8 @@
+{
+  "case": "open-package-not-found",
+  "call": {"method": "OpenPackage", "args": ["no-such-package", ""]},
+  "reply": {"type": "error",
+            "name": "org.projectro.RoStore.Navigation1.Error.NotFound",
+            "message": "package not found"},
+  "client_expectation": "status=not_found"
+}

@@ -16,6 +16,9 @@
 #include <QTimer>
 #include <QUrl>
 #include <QQmlNetworkAccessManagerFactory>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
 
 #include "TrayController.h"
 #include "QaMode.h"
@@ -39,6 +42,8 @@
 #include "packages/PackageTransactionModel.h"
 #include "packages/PackageTransactionManager.h"
 #include "packages/TransferEstimator.h"
+#include "navigation/NavigationService.h"
+#include "navigation/PackageLookup.h"
 
 
 // Uygulamanın kendini dürüstçe tanıttığı istemci kimliği. Qt'nin varsayılanı
@@ -178,6 +183,47 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(
         "RoStore", 1, 0, "TrayController", &trayController
     );
+
+    // Navigation1: ro-Control gibi uygulamaların paket ayrıntısını ya da aramayı açması
+    // için oturum D-Bus arayüzü (yalnız gezinme). Aynı ad tek örneği de sağlar: ad
+    // alınmışsa çalışan pencere öne getirilir ve bu süreç çıkar. QA çalıştırmaları adı
+    // yalnız --qa-navigation ile alır, böylece gerçek bir örneği engellemez.
+    PackageLookup packageLookup;
+    NavigationService navigation;
+    navigation.setLookup([&packageLookup](const QString &packageId,
+                                          PackageLookup::Callback done) {
+        packageLookup.lookup(packageId, std::move(done));
+    });
+    ApplicationService applicationService;
+    QObject::connect(&applicationService, &ApplicationService::activateRequested,
+                     &trayController, &TrayController::showRequested);
+    qmlRegisterSingletonInstance("RoStore", 1, 0, "ExternalNavigation", &navigation);
+
+    QDBusConnection sessionBus = QDBusConnection::sessionBus();
+    const bool navigationAllowed =
+        !QaMode::enabled() || args.contains(QStringLiteral("--qa-navigation"));
+    if (navigationAllowed && sessionBus.isConnected()) {
+        sessionBus.registerObject(NavigationService::objectPath(), &navigation,
+                                  QDBusConnection::ExportScriptableSlots);
+        sessionBus.registerObject(ApplicationService::objectPath(), &applicationService,
+                                  QDBusConnection::ExportScriptableSlots);
+        if (!sessionBus.registerService(NavigationService::serviceName())) {
+            sessionBus.unregisterObject(NavigationService::objectPath());
+            sessionBus.unregisterObject(ApplicationService::objectPath());
+            const QDBusMessage reply = sessionBus.call(
+                QDBusMessage::createMethodCall(NavigationService::serviceName(),
+                                               ApplicationService::objectPath(),
+                                               ApplicationService::interfaceName(),
+                                               QStringLiteral("Activate")),
+                QDBus::Block, 5000);
+            if (reply.type() == QDBusMessage::ReplyMessage) {
+                qInfo() << "Ro-Store is already running; activated the existing window.";
+                return 0;
+            }
+            qWarning() << "Ro-Store navigation service is unavailable:"
+                       << reply.errorMessage();
+        }
+    }
 
     SystemFontMonitor systemFontMonitor;
     qmlRegisterSingletonInstance(

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.2.3
+Version:        1.2.4
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -47,15 +47,22 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.2.3.md
+%doc docs/releases/v1.2.4.md
+%doc docs/navigation/README.md
+%doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
 %{_libexecdir}/ro-store/ro-store-repo-helper
 %{_datadir}/applications/org.projectro.RoStore.desktop
 %{_datadir}/metainfo/org.projectro.RoStore.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/ro-store.svg
 %{_datadir}/polkit-1/actions/org.projectro.RoStore.repository.policy
+%{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Fri Dec 11 2026 Project Ro-ASD - 1.2.4-1
+- Add the Navigation1 session D-Bus interface for opening package details and search.
+- Keep a single Ro-Store instance and raise the running window on a second launch.
+- Show progress, sizes and dependencies on the app page; fix removals and installed list refresh.
 * Thu Dec 10 2026 Project Ro-ASD - 1.2.3-1
 - Load the store catalog from the R2 snapshot the Ro-ASD Beta channel serves.
 - Drop the legacy repo.ro-asd.org and source entries from the bundled ro-asd.repo.
