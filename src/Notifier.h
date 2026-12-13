@@ -17,8 +17,6 @@ class KNotification;
 class Notifier : public QObject
 {
     Q_OBJECT
-    // Tek örnek: ikinci "ro-store" çağrısı açık olana bu arayüzden ulaşır (main.cpp).
-    Q_CLASSINFO("D-Bus Interface", "org.projectro.RoStore")
 public:
     explicit Notifier(QObject *parent = nullptr);
 
@@ -33,10 +31,6 @@ public:
     // Arka plan denetiminin sonucu. Aynı gün içinde sayı artmadıkça yeniden bildirilmez.
     // Bildirim gönderildiyse ya da güncellendiyse true döner.
     Q_INVOKABLE bool updatesAvailable(int count);
-
-public slots:
-    // D-Bus: org.projectro.RoStore.Activate. Açık pencereyi öne getirir, bölümü açar.
-    Q_SCRIPTABLE void Activate(const QString &section, const QString &activationToken);
 
 signals:
     // Güncelleme bildirimi kapandı (kullanıcı kapattı ya da eylem seçildi).

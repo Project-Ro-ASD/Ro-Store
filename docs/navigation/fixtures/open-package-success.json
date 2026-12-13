@@ -1,0 +1,7 @@
+{
+  "case": "open-package-success",
+  "call": {"method": "OpenPackage", "args": ["kate", ""]},
+  "reply": {"type": "return", "signature": "", "values": []},
+  "server_behavior": "Paket etkin depolarda bulundu; pencere öne getirildi ve paket ayrıntısı açıldıktan sonra yanıt döndü. Kurulum başlatılmadı.",
+  "client_expectation": "status=opened"
+}

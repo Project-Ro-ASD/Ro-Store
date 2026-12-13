@@ -1,0 +1,7 @@
+{
+  "case": "open-package-repository-hint",
+  "call": {"method": "OpenPackage", "args": ["ro-control", "ro-asd-beta"]},
+  "reply": {"type": "return", "signature": "", "values": []},
+  "server_behavior": "Paket ro-asd-beta deposunda bulundu; ayrıntı sayfası bu depoya kilitli açıldı.",
+  "client_expectation": "status=opened"
+}

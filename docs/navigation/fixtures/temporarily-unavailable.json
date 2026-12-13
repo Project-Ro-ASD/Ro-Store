@@ -1,0 +1,9 @@
+{
+  "case": "temporarily-unavailable",
+  "call": {"method": "OpenPackage", "args": ["kate", ""]},
+  "reply": {"type": "error",
+            "name": "org.projectro.RoStore.Navigation1.Error.TemporarilyUnavailable",
+            "message": "navigation timed out | package metadata is temporarily unavailable | too many navigation requests are pending"},
+  "server_behavior": "Sunucu isteği 20 saniye içinde tamamlayamazsa ya da paket metadata'sı geçici olarak okunamazsa bu hatayı döndürür.",
+  "client_expectation": "status=temporarily_unavailable"
+}

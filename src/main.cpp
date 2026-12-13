@@ -16,8 +16,9 @@
 #include <QTimer>
 #include <QUrl>
 #include <QQmlNetworkAccessManagerFactory>
+#include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QProcess>
 
 #include "TrayController.h"
@@ -43,6 +44,8 @@
 #include "packages/PackageTransactionModel.h"
 #include "packages/PackageTransactionManager.h"
 #include "packages/TransferEstimator.h"
+#include "navigation/NavigationService.h"
+#include "navigation/PackageLookup.h"
 
 
 // Uygulamanın kendini dürüstçe tanıttığı istemci kimliği. Qt'nin varsayılanı
@@ -158,8 +161,6 @@ static int checkImageWithQt(const QString &rawUrl)
 
 namespace {
 const QString kDesktopId = QStringLiteral("org.projectro.RoStore");
-const QString kBusName = QStringLiteral("org.projectro.RoStore");
-const QString kBusPath = QStringLiteral("/org/projectro/RoStore");
 
 // ro-store --check-updates: systemd kullanıcı zamanlayıcısının çalıştırdığı pencere açmayan denetim
 // (packaging/systemd). Ro-Store zaten açıksa hiçbir şey yapmaz; açık olan kendi denetimini yapar.
@@ -173,7 +174,7 @@ int runUpdateCheck(int argc, char *argv[])
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()
-        && bus.interface()->isServiceRegistered(kBusName).value())
+        && bus.interface()->isServiceRegistered(NavigationService::serviceName()).value())
         return 0;
 
     Notifier notifier;
@@ -255,20 +256,47 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(
         "RoStore", 1, 0, "Notifier", &notifier
     );
-
-    // Tek örnek: Ro-Store zaten açıksa (ör. tepside) ikinci bir paket yöneticisi başlatma;
-    // açık olanı öne getir. QA çalıştırmaları bu denetimin dışındadır.
+    // Bildirimden gelen "--section updates" gibi istekler (bkz. runUpdateCheck).
     const QString startSection = argumentValue(args, QStringLiteral("--section"));
-    if (!QaMode::enabled()) {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (bus.isConnected()) {
-            if (!bus.registerService(kBusName)) {
-                QDBusInterface running(kBusName, kBusPath, kBusName, bus);
-                running.call(QStringLiteral("Activate"), startSection,
-                             qEnvironmentVariable("XDG_ACTIVATION_TOKEN"));
+
+    // Navigation1: ro-Control gibi uygulamaların paket ayrıntısını ya da aramayı açması
+    // için oturum D-Bus arayüzü (yalnız gezinme). Aynı ad tek örneği de sağlar: ad
+    // alınmışsa çalışan pencere öne getirilir ve bu süreç çıkar. QA çalıştırmaları adı
+    // yalnız --qa-navigation ile alır, böylece gerçek bir örneği engellemez.
+    PackageLookup packageLookup;
+    NavigationService navigation;
+    navigation.setLookup([&packageLookup](const QString &packageId,
+                                          PackageLookup::Callback done) {
+        packageLookup.lookup(packageId, std::move(done));
+    });
+    ApplicationService applicationService;
+    QObject::connect(&applicationService, &ApplicationService::activateRequested,
+                     &trayController, &TrayController::showRequested);
+    qmlRegisterSingletonInstance("RoStore", 1, 0, "ExternalNavigation", &navigation);
+
+    QDBusConnection sessionBus = QDBusConnection::sessionBus();
+    const bool navigationAllowed =
+        !QaMode::enabled() || args.contains(QStringLiteral("--qa-navigation"));
+    if (navigationAllowed && sessionBus.isConnected()) {
+        sessionBus.registerObject(NavigationService::objectPath(), &navigation,
+                                  QDBusConnection::ExportScriptableSlots);
+        sessionBus.registerObject(ApplicationService::objectPath(), &applicationService,
+                                  QDBusConnection::ExportScriptableSlots);
+        if (!sessionBus.registerService(NavigationService::serviceName())) {
+            sessionBus.unregisterObject(NavigationService::objectPath());
+            sessionBus.unregisterObject(ApplicationService::objectPath());
+            const QDBusMessage reply = sessionBus.call(
+                QDBusMessage::createMethodCall(NavigationService::serviceName(),
+                                               ApplicationService::objectPath(),
+                                               ApplicationService::interfaceName(),
+                                               QStringLiteral("Activate")),
+                QDBus::Block, 5000);
+            if (reply.type() == QDBusMessage::ReplyMessage) {
+                qInfo() << "Ro-Store is already running; activated the existing window.";
                 return 0;
             }
-            bus.registerObject(kBusPath, &notifier, QDBusConnection::ExportScriptableSlots);
+            qWarning() << "Ro-Store navigation service is unavailable:"
+                       << reply.errorMessage();
         }
     }
 

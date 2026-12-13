@@ -1,0 +1,8 @@
+{
+  "case": "capabilities-version-mismatch",
+  "note": "Gelecekteki bir Ro-Store'un sözleşme sürümü 1 olmayan yanıtı. Bu sürüm bunu üretmez; istemcinin reddetmesi gereken yanıtı gösterir.",
+  "call": {"method": "GetCapabilities", "args": []},
+  "reply": {"type": "return", "signature": "uas",
+            "values": [2, ["open_package", "open_search", "repository_hint"]]},
+  "client_expectation": "status=incompatible_contract; OpenPackage/OpenSearch çağrılmaz"
+}

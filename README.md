@@ -10,6 +10,15 @@
 
 ## Türkçe
 
+## v1.2.4 — Başka uygulamalardan paket açma
+
+ro-Control gibi uygulamalar, oturum D-Bus'ındaki Navigation1 arayüzüyle
+Ro-Store'da bir paketin sayfasını ya da aramayı açabilir. Bu arayüz hiçbir
+kurulum başlatmaz. Uygulama sayfası artık indirme ilerlemesini, boyutları ve
+bağımlılık listesini de gösteriyor.
+
+Sürüm notları: [v1.2.4](docs/releases/v1.2.4.md) · Sözleşme: [Navigation1](docs/navigation/README.md).
+
 ## v1.2.3 — Katalog R2'ye taşındı
 
 Mağaza kataloğu artık eski repo.ro-asd.org yerine packages.ro-asd.org'dan,
@@ -278,6 +287,14 @@ sudo dnf5 remove ro-store
 ---
 
 ## English
+
+### v1.2.4 — Open packages from other apps
+
+Apps such as ro-Control can open a package page or a search in Ro-Store through
+the Navigation1 session D-Bus interface, which never starts an installation. The
+app page now also shows download progress, sizes and dependencies. See the
+[v1.2.4 release notes](docs/releases/v1.2.4.md) and the
+[Navigation1 contract](docs/navigation/README.md).
 
 ### v1.2.3 — Catalog moved to R2
 

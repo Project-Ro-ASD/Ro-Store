@@ -1,0 +1,26 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  Ro-Store Navigation1, sözleşme sürümü 1.
+  Servis: org.projectro.RoStore (oturum veriyolu, D-Bus ile etkinleştirilebilir)
+  Nesne:  /org/projectro/RoStore/Navigation
+  Hatalar: org.projectro.RoStore.Navigation1.Error.{InvalidArgument,NotFound,
+           Unsupported,TemporarilyUnavailable,Failed}
+  Bu arayüz yalnız gezinme sağlar; hiçbir paket işlemi başlatmaz.
+-->
+<node>
+  <interface name="org.projectro.RoStore.Navigation1">
+    <method name="GetCapabilities">
+      <arg name="version" type="u" direction="out"/>
+      <arg name="capabilities" type="as" direction="out"/>
+    </method>
+    <method name="OpenPackage">
+      <arg name="packageId" type="s" direction="in"/>
+      <arg name="repositoryId" type="s" direction="in"/>
+    </method>
+    <method name="OpenSearch">
+      <arg name="packageId" type="s" direction="in"/>
+      <arg name="repositoryId" type="s" direction="in"/>
+    </method>
+  </interface>
+</node>

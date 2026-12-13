@@ -1,0 +1,9 @@
+{
+  "case": "open-package-wrong-repository",
+  "call": {"method": "OpenPackage", "args": ["kate", "ro-asd-beta"]},
+  "reply": {"type": "error",
+            "name": "org.projectro.RoStore.Navigation1.Error.NotFound",
+            "message": "package is not available from repository ro-asd-beta"},
+  "server_behavior": "Paket başka depolarda olsa da verilen depoda yok; başka depoya sessizce geçilmez, görünüm açılmaz.",
+  "client_expectation": "status=not_found, searchPackageId=kate"
+}

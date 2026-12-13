@@ -113,13 +113,6 @@ void Notifier::transactionFailed(const QString &packageName, int operation,
     n->sendEvent();
 }
 
-void Notifier::Activate(const QString &section, const QString &activationToken)
-{
-    if (!activationToken.isEmpty())
-        qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
-    emit activateRequested(section);
-}
-
 bool Notifier::updatesAvailable(int count)
 {
     if (count <= 0) {

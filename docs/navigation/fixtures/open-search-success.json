@@ -1,0 +1,7 @@
+{
+  "case": "open-search-success",
+  "call": {"method": "OpenSearch", "args": ["nvidia", ""]},
+  "reply": {"type": "return", "signature": "", "values": []},
+  "server_behavior": "Arama sayfası paket adıyla açıldıktan sonra yanıt döndü. Depo ipucu boşsa paket sorgusu yapılmaz.",
+  "client_expectation": "status=opened"
+}

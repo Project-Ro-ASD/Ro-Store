@@ -1,0 +1,8 @@
+{
+  "case": "disconnect",
+  "note": "Ro-Store yanıt vermeden çıkarsa ya da veriyolu bağlantısı koparsa istemci D-Bus hatası alır (Ro-Store'un ürettiği bir yanıt değildir).",
+  "call": {"method": "OpenPackage", "args": ["kate", ""]},
+  "reply": {"type": "error",
+            "name": "org.freedesktop.DBus.Error.NoReply | org.freedesktop.DBus.Error.ServiceUnknown | org.freedesktop.DBus.Error.Disconnected"},
+  "client_expectation": "status=temporarily_unavailable"
+}

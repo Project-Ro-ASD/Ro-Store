@@ -24,6 +24,11 @@
   </developer>
 
   <releases>
+    <release version="1.2.4" date="2026-12-11">
+      <description>
+        <p>Let other Ro-ASD applications open a package page or a search in Ro-Store, and show install progress, sizes and dependencies on the app page.</p>
+      </description>
+    </release>
     <release version="1.2.3" date="2026-12-10">
       <description>
         <p>Load the store catalog from packages.ro-asd.org, matching the exact package versions the Ro-ASD channel serves.</p>
