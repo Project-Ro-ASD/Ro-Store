@@ -54,6 +54,15 @@ public:
     );
 
     void resolveSystemUpdates(const QStringList &exactNevras);
+    // Fedora release upgrade (dnf system-upgrade): set the target release before the
+    // first call that opens the DNF5 session. The session then loads repositories with
+    // that $releasever and with skip_if_unavailable=0, so a missing Ro-ASD or Fedora
+    // repository stops the plan instead of leaving packages of the old release behind.
+    void setTargetReleasever(const QString &release);
+    QString targetReleasever() const { return m_targetReleasever; }
+    // Marks Rpm.system_upgrade (distro-sync mode) and resolves it; reports through
+    // systemUpdatesResolved / systemUpdatesResolveFailed. Never executes RPM changes.
+    void resolveReleaseUpgrade();
 
     void executeResolvedTransaction(
         bool downloadOnly = false,
@@ -228,8 +237,11 @@ private:
     void disconnectProgressSignals(const QString &sessionPath);
     void finishSessionOpen(bool success);
     void clearSession();
+    void resolveMarkedGoal();
 
     QString m_sessionPath;
+
+    QString m_targetReleasever;
     QString m_lastError;
     bool m_busy = false;
 

@@ -52,6 +52,11 @@ qt_add_executable(ro-store
     src/SystemUpdateCache.cpp
     src/SystemOfflineUpgrade.h
     src/SystemOfflineUpgrade.cpp
+    src/OfflineStatus.h
+    src/SystemReleaseUpgrade.h
+    src/SystemReleaseUpgrade.cpp
+    src/ReleaseUpgradePolicy.h
+    src/ReleaseUpgradePolicy.cpp
     src/flatpak/FlatpakManager.h
     src/flatpak/FlatpakManager.cpp
     src/PackageStatus.h
@@ -304,6 +309,17 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-catalog-cache-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-catalog-cache-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
     add_test(NAME catalog-cache COMMAND ro-store-catalog-cache-test)
+
+    qt_add_executable(ro-store-release-upgrade-test
+        tests/release/test_release_upgrade.cpp
+        src/ReleaseUpgradePolicy.cpp
+        src/ReleaseUpgradePolicy.h
+        src/CatalogModel.cpp
+        src/CatalogModel.h
+    )
+    target_include_directories(ro-store-release-upgrade-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-release-upgrade-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    add_test(NAME release-upgrade COMMAND ro-store-release-upgrade-test)
 
     qt_add_executable(ro-store-unified-catalog-test
         tests/catalog/test_unified.cpp

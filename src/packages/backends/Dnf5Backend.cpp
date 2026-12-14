@@ -1111,69 +1111,147 @@ void Dnf5Backend::resolveSystemUpdates(const QStringList &exactNevras)
                     + reply.error().message());
                 return;
             }
-            QDBusInterface goal(QString::fromLatin1(DNF5_SERVICE), m_sessionPath,
-                                QStringLiteral("org.rpm.dnf.v0.Goal"),
-                                QDBusConnection::systemBus());
-            if (!goal.isValid()) {
-                setBusy(false);
-                emit systemUpdatesResolveFailed(
-                    QStringLiteral("DNF5 bağımlılık çözücüsü kullanılamıyor."));
-                return;
-            }
-            goal.setTimeout(kGoalResolveTimeoutMs);
-            auto *resolve = new QDBusPendingCallWatcher(
-                goal.asyncCall(QStringLiteral("resolve"), QVariantMap{
-                    {QStringLiteral("interactive"), false}}), this);
-            connect(resolve, &QDBusPendingCallWatcher::finished,
-                    this, [this, resolve]() {
-                QDBusPendingReply<> result = *resolve;
-                const QDBusMessage message = resolve->reply();
-                resolve->deleteLater();
-                setBusy(false);
-                if (result.isError() || message.arguments().size() < 2) {
-                    emit systemUpdatesResolveFailed(QStringLiteral("DNF5 planı çözülemedi: ")
-                        + result.error().message());
-                    return;
-                }
-                bool ok = false;
-                const uint code = message.arguments().at(1).toUInt(&ok);
-                if (!ok || code != 0) {
-                    emit systemUpdatesResolveFailed(
-                        QStringLiteral("DNF5 bağımlılık çözümlemesi güvenli sonuç vermedi (kod %1).")
-                            .arg(code));
-                    return;
-                }
-                const QList<QVariantMap> items =
-                    readTransactionItemArray(message.arguments().at(0));
-                if (items.isEmpty()) {
-                    emit systemUpdatesResolveFailed(
-                        QStringLiteral("DNF5 boş işlem planı döndürdü."));
-                    return;
-                }
-                QVariantList plan;
-                qulonglong downloadBytes = 0;
-                for (const QVariantMap &item : items) {
-                    plan.append(item);
-                    const QString action = item.value(QStringLiteral("action")).toString();
-                    if (action == QStringLiteral("Remove") ||
-                        action == QStringLiteral("Replaced") ||
-                        action == QStringLiteral("Reason Change"))
-                        continue;
-                    const QVariantMap object = item.value(QStringLiteral("object")).toMap();
-                    QVariant size = object.value(QStringLiteral("download_size"));
-                    if (!size.isValid() || !size.toULongLong())
-                        size = object.value(QStringLiteral("package_size"));
-                    downloadBytes += size.toULongLong();
-                }
-                qInfo() << "SYSTEM UPDATE SINGLE DNF5 GOAL RESOLVED:"
-                        << items.size() << "items," << downloadBytes << "estimated bytes";
-                emit systemUpdatesResolved(plan, downloadBytes);
-            });
+            resolveMarkedGoal();
         });
         });
     });
 }
 
+void Dnf5Backend::resolveMarkedGoal()
+{
+    // Resolves whatever the session goal holds and reports the whole plan.
+    QDBusInterface goal(QString::fromLatin1(DNF5_SERVICE), m_sessionPath,
+                        QStringLiteral("org.rpm.dnf.v0.Goal"),
+                        QDBusConnection::systemBus());
+    if (!goal.isValid()) {
+        setBusy(false);
+        emit systemUpdatesResolveFailed(
+            QStringLiteral("DNF5 bağımlılık çözücüsü kullanılamıyor."));
+        return;
+    }
+    goal.setTimeout(kGoalResolveTimeoutMs);
+    auto *resolve = new QDBusPendingCallWatcher(
+        goal.asyncCall(QStringLiteral("resolve"), QVariantMap{
+            {QStringLiteral("interactive"), false}}), this);
+    connect(resolve, &QDBusPendingCallWatcher::finished,
+            this, [this, resolve]() {
+        QDBusPendingReply<> result = *resolve;
+        const QDBusMessage message = resolve->reply();
+        resolve->deleteLater();
+        setBusy(false);
+        if (result.isError() || message.arguments().size() < 2) {
+            emit systemUpdatesResolveFailed(QStringLiteral("DNF5 planı çözülemedi: ")
+                + result.error().message());
+            return;
+        }
+        bool ok = false;
+        const uint code = message.arguments().at(1).toUInt(&ok);
+        if (!ok || code != 0) {
+            emit systemUpdatesResolveFailed(
+                QStringLiteral("DNF5 bağımlılık çözümlemesi güvenli sonuç vermedi (kod %1).")
+                    .arg(code));
+            return;
+        }
+        const QList<QVariantMap> items =
+            readTransactionItemArray(message.arguments().at(0));
+        if (items.isEmpty()) {
+            emit systemUpdatesResolveFailed(
+                QStringLiteral("DNF5 boş işlem planı döndürdü."));
+            return;
+        }
+        QVariantList plan;
+        qulonglong downloadBytes = 0;
+        for (const QVariantMap &item : items) {
+            plan.append(item);
+            const QString action = item.value(QStringLiteral("action")).toString();
+            if (action == QStringLiteral("Remove") ||
+                action == QStringLiteral("Replaced") ||
+                action == QStringLiteral("Reason Change"))
+                continue;
+            const QVariantMap object = item.value(QStringLiteral("object")).toMap();
+            QVariant size = object.value(QStringLiteral("download_size"));
+            if (!size.isValid() || !size.toULongLong())
+                size = object.value(QStringLiteral("package_size"));
+            downloadBytes += size.toULongLong();
+        }
+        qInfo() << "SYSTEM UPDATE SINGLE DNF5 GOAL RESOLVED:"
+                << items.size() << "items," << downloadBytes << "estimated bytes";
+        emit systemUpdatesResolved(plan, downloadBytes);
+    });
+}
+
+void Dnf5Backend::setTargetReleasever(const QString &release)
+{
+    // A session already opened for the installed release must not be reused.
+    if (sessionOpen() || m_sessionOpening) {
+        setLastError(QStringLiteral("DNF5 oturumu açıkken hedef sürüm değiştirilemez."));
+        return;
+    }
+    m_targetReleasever = release;
+}
+
+void Dnf5Backend::resolveReleaseUpgrade()
+{
+    if (m_busy || m_targetReleasever.isEmpty()) {
+        emit systemUpdatesResolveFailed(
+            QStringLiteral("Sürüm yükseltme hedefi yok veya DNF5 meşgul."));
+        return;
+    }
+    ensureSessionAsync([this](bool success) {
+        if (!success) {
+            emit systemUpdatesResolveFailed(m_lastError);
+            return;
+        }
+        QDBusInterface goal(QString::fromLatin1(DNF5_SERVICE), m_sessionPath,
+                            QStringLiteral("org.rpm.dnf.v0.Goal"),
+                            QDBusConnection::systemBus());
+        if (!goal.isValid()) {
+            emit systemUpdatesResolveFailed(
+                QStringLiteral("DNF5 Goal arayüzü bulunamadı: ") + goal.lastError().message());
+            return;
+        }
+        setBusy(true);
+        auto *reset = new QDBusPendingCallWatcher(goal.asyncCall(QStringLiteral("reset")), this);
+        connect(reset, &QDBusPendingCallWatcher::finished, this, [this, reset]() {
+            QDBusPendingReply<> resetReply = *reset;
+            reset->deleteLater();
+            if (resetReply.isError()) {
+                setBusy(false);
+                emit systemUpdatesResolveFailed(
+                    QStringLiteral("Eski DNF5 hedefi sıfırlanamadı; yükseltme planı engellendi: ")
+                    + resetReply.error().message());
+                return;
+            }
+            QDBusInterface rpm(QString::fromLatin1(DNF5_SERVICE), m_sessionPath,
+                               QString::fromLatin1(DNF5_RPM_INTERFACE),
+                               QDBusConnection::systemBus());
+            if (!rpm.isValid()) {
+                setBusy(false);
+                emit systemUpdatesResolveFailed(
+                    QStringLiteral("DNF5 RPM arayüzü bulunamadı: ") + rpm.lastError().message());
+                return;
+            }
+            // dnf5daemon refuses a releasever equal to the installed one and stores the
+            // session releasever as the offline transaction's target release.
+            auto *mark = new QDBusPendingCallWatcher(
+                rpm.asyncCall(QStringLiteral("system_upgrade"), QVariantMap{
+                    {QStringLiteral("mode"), QStringLiteral("distrosync")},
+                    {QStringLiteral("interactive"), false}}), this);
+            connect(mark, &QDBusPendingCallWatcher::finished, this, [this, mark]() {
+                QDBusPendingReply<> reply = *mark;
+                mark->deleteLater();
+                if (reply.isError()) {
+                    setBusy(false);
+                    emit systemUpdatesResolveFailed(
+                        QStringLiteral("DNF5 sürüm yükseltme hedefi oluşturulamadı: ")
+                        + reply.error().message());
+                    return;
+                }
+                resolveMarkedGoal();
+            });
+        });
+    });
+}
 
 void Dnf5Backend::resolveTransaction(
     const QString &packageName,
@@ -2701,10 +2779,15 @@ void Dnf5Backend::ensureSessionAsync(std::function<void(bool)> callback)
     QVariantMap options;
 
     QMap<QString, QString> config;
+    // Everyday sessions tolerate an unreachable third-party repository; a release
+    // upgrade must not, or packages from that repository stay on the old release.
     config.insert(
         QStringLiteral("skip_if_unavailable"),
-        QStringLiteral("1")
+        m_targetReleasever.isEmpty() ? QStringLiteral("1") : QStringLiteral("0")
     );
+    if (!m_targetReleasever.isEmpty()) {
+        options.insert(QStringLiteral("releasever"), m_targetReleasever);
+    }
 
     options.insert(
         QStringLiteral("config"),

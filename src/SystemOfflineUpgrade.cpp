@@ -1,4 +1,5 @@
 #include "SystemOfflineUpgrade.h"
+#include "OfflineStatus.h"
 #include "QaMode.h"
 #include "packages/backends/Dnf5Backend.h"
 
@@ -114,6 +115,51 @@ bool hasPreparedOfflineUpdate(bool pending, const QVariantMap &state)
     return pending || !state.isEmpty();
 }
 } // namespace
+
+namespace RoOffline {
+void readStatus(QObject *owner,
+                std::function<void(const QString &, bool, const QVariantMap &)> callback)
+{
+    readOfflineStatus(owner, std::move(callback));
+}
+
+bool hasPrepared(bool pending, const QVariantMap &state)
+{
+    return hasPreparedOfflineUpdate(pending, state);
+}
+
+void clean(QObject *owner, std::function<void(const QString &)> callback)
+{
+    withOfflineSession(owner, [owner, callback](const QString &path, const QString &error) {
+        if (!error.isEmpty()) {
+            callback(error);
+            return;
+        }
+        QDBusInterface offline(QString::fromLatin1(kDnfService), path,
+            QString::fromLatin1(kOfflineInterface), QDBusConnection::systemBus());
+        if (!offline.isValid()) {
+            closeOfflineSession(path);
+            callback(QStringLiteral("DNF5 çevrimdışı arayüzü açılamadı."));
+            return;
+        }
+        auto *watcher = new QDBusPendingCallWatcher(
+            offline.asyncCall(QStringLiteral("clean_with_options"),
+                              QVariantMap{{QStringLiteral("interactive"), true}}), owner);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
+                         [watcher, path, callback]() {
+            const QDBusPendingReply<bool, QString> result = *watcher;
+            watcher->deleteLater();
+            closeOfflineSession(path);
+            if (result.isError() || !result.argumentAt<0>()) {
+                callback(QStringLiteral("DNF5 temizleme işlemi doğrulanamadı: ")
+                         + (result.isError() ? result.error().message() : result.argumentAt<1>()));
+                return;
+            }
+            callback({});
+        });
+    });
+}
+} // namespace RoOffline
 
 SystemOfflineUpgrade::SystemOfflineUpgrade(QObject *parent) : QObject(parent)
 {
