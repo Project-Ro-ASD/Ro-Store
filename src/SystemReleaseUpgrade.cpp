@@ -62,7 +62,9 @@ SystemReleaseUpgrade::~SystemReleaseUpgrade()
 
 void SystemReleaseUpgrade::setTransactionManager(QObject *manager)
 {
-    if (m_busy)
+    // Never swap the manager that holds our lock; otherwise always accept it, also
+    // while a same-boot recovery is verifying (m_busy).
+    if (m_locked)
         return;
     m_manager = manager;
     emit changed();
@@ -87,7 +89,8 @@ void SystemReleaseUpgrade::recoverFromJournal()
     if (journal.value(QStringLiteral("type")).toString() != QLatin1String(kJournalType)
         || !CatalogModel::isFedoraRelease(from) || !CatalogModel::isFedoraRelease(to)) {
         m_outcomeUnknown = true;
-        m_message = QStringLiteral("Sürüm yükseltme güvenlik kaydı okunamadı. Yeni yükseltme engellendi.");
+        m_message = QStringLiteral("Sürüm yükseltme güvenlik kaydı okunamadı. DNF5'te bekleyen bir "
+                                   "işlem yoksa kaydı temizleyebilirsiniz.");
         return;
     }
     m_targetRelease = to;
@@ -105,15 +108,35 @@ void SystemReleaseUpgrade::recoverFromJournal()
         verifyOfflineStatus();
         return;
     }
-    m_outcomeUnknown = true;
-    m_message = QStringLiteral(
-        "Bilgisayar yeniden başladı ama sistem hâlâ Fedora %1. Yükseltme uygulanmadı ya da "
-        "yarıda kaldı. Kurulu sistem çalışıyor; ayrıntı için yardım alın, sonra kaydı temizleyip "
-        "yeniden deneyebilirsiniz.").arg(m_currentRelease);
+    // A new boot and still the old release: either the staged upgrade is still waiting
+    // (the computer was restarted normally) or it was tried and did not complete.
+    m_busy = true;
+    RoOffline::readStatus(this, [this](const QString &error, bool pending, const QVariantMap &state) {
+        m_busy = false;
+        if (error.isEmpty() && pending) {
+            m_offlineReady = true;
+            m_message = QStringLiteral("Fedora %1 yükseltmesi hâlâ hazır bekliyor. Uygulamak için "
+                                       "aşağıdan yeniden başlatın ya da iptal edin.").arg(m_targetRelease);
+            emit changed();
+            return;
+        }
+        m_outcomeUnknown = true;
+        m_message = QStringLiteral(
+            "Bilgisayar yeniden başladı ama sistem hâlâ Fedora %1; yükseltme uygulanmadı ya da "
+            "yarıda kaldı. Kurulu sistem çalışıyor. Kalan dosyaları temizleyip daha sonra yeniden "
+            "deneyebilirsiniz.").arg(m_currentRelease);
+        if (!error.isEmpty())
+            m_message += QLatin1Char(' ') + error;
+        else if (RoOffline::hasPrepared(pending, state))
+            m_message += QStringLiteral(" DNF5 kaydında kalan bir işlem var; \"Kalanları temizle\" "
+                                        "ile silinir.");
+        emit changed();
+    });
 }
 
 void SystemReleaseUpgrade::checkAvailability(const QString &channel)
 {
+    m_channel = channel;
     if (m_checking || m_busy || m_offlineReady || m_outcomeUnknown || m_completed)
         return;
     const QString target = ReleaseUpgradePolicy::nextRelease(m_currentRelease);
@@ -154,11 +177,39 @@ void SystemReleaseUpgrade::releaseLock()
     m_locked = false;
 }
 
+void SystemReleaseUpgrade::disposeBackend()
+{
+    if (!m_backend)
+        return;
+    disconnect(m_backend, nullptr, this, nullptr);
+    m_backend->deleteLater();
+    m_backend = nullptr;
+}
+
 void SystemReleaseUpgrade::fail(const QString &error)
 {
+    // Only reached before staging starts: no DNF5 transaction runs, so the
+    // target-release session can go too.
     m_message = error;
     m_ready = false;
     m_busy = false;
+    m_preparing = false;
+    m_preflightRunning = false;
+    m_planText.clear();
+    m_removalText.clear();
+    m_planCount = m_removalCount = m_downgradeCount = 0;
+    m_planBytes = 0;
+    disposeBackend();
+    releaseLock();
+    emit changed();
+}
+
+void SystemReleaseUpgrade::markOutcomeUnknown(const QString &message)
+{
+    m_outcomeUnknown = true;
+    m_message = message;
+    m_busy = false;
+    m_ready = false;
     m_preparing = false;
     m_preflightRunning = false;
     releaseLock();
@@ -200,8 +251,7 @@ void SystemReleaseUpgrade::resolve()
             return;
         }
         // A fresh backend: its DNF5 session is opened for the target release only.
-        if (m_backend)
-            m_backend->deleteLater();
+        disposeBackend();
         m_backend = new Dnf5Backend(this);
         m_backend->setTargetReleasever(m_targetRelease);
         connect(m_backend, &Dnf5Backend::systemUpdatesResolved, this,
@@ -224,18 +274,12 @@ void SystemReleaseUpgrade::resolve()
         connect(m_backend, &Dnf5Backend::transactionExecutionFinished, this,
                 [this](bool) { verifyOfflineStatus(); });
         connect(m_backend, &Dnf5Backend::transactionExecutionFailed, this, [this](const QString &e) {
-            m_outcomeUnknown = true;
-            m_preparing = false;
-            m_message = QStringLiteral("Hazırlama başlamış olabilir; güvenlik için yeni deneme "
-                                       "engellendi: ") + e;
-            emit changed();
+            markOutcomeUnknown(QStringLiteral("Hazırlama tamamlanmadı. DNF5'te bekleyen bir işlem "
+                                              "yoksa kalanları temizleyip yeniden deneyebilirsiniz. ") + e);
         });
         connect(m_backend, &Dnf5Backend::transactionExecutionOutcomeUnknown, this,
                 [this](const QString &e) {
-            m_outcomeUnknown = true;
-            m_preparing = false;
-            m_message = QStringLiteral("Hazırlamanın sonucu belirsiz. Güvenlik kaydı korundu: ") + e;
-            emit changed();
+            markOutcomeUnknown(QStringLiteral("Hazırlamanın sonucu belirsiz. Güvenlik kaydı korundu: ") + e);
         });
         m_backend->resolveReleaseUpgrade();
     });
@@ -345,9 +389,7 @@ void SystemReleaseUpgrade::stageOffline()
 void SystemReleaseUpgrade::beginOfflineStage()
 {
     if (QFile::exists(journalPath())) {
-        m_outcomeUnknown = true;
-        m_message = QStringLiteral("Önceki yükseltmenin güvenlik kaydı var. Yeni işlem engellendi.");
-        emit changed();
+        markOutcomeUnknown(QStringLiteral("Önceki yükseltmenin güvenlik kaydı var. Yeni işlem engellendi."));
         return;
     }
     const QStorageInfo storage(QStringLiteral("/var"));
@@ -381,11 +423,9 @@ void SystemReleaseUpgrade::verifyOfflineStatus()
 {
     RoOffline::readStatus(this, [this](const QString &error, bool pending, const QVariantMap &state) {
         m_preparing = false;
-        if (!error.isEmpty() || !RoOffline::hasPrepared(pending, state)) {
-            m_outcomeUnknown = true;
-            m_message = QStringLiteral("Hazırlanan yükseltme doğrulanamadı. Güvenlik kaydı korundu. ")
-                        + error;
-            emit changed();
+        if (!error.isEmpty() || !pending) {
+            markOutcomeUnknown(QStringLiteral("Hazırlanan yükseltme doğrulanamadı. Güvenlik kaydı "
+                                              "korundu. ") + error);
             return;
         }
         m_offlineReady = true;
@@ -402,8 +442,6 @@ void SystemReleaseUpgrade::abandonPlan()
 {
     if (!m_busy || m_preparing || m_preflightRunning)
         return;
-    m_planText.clear();
-    m_removalText.clear();
     m_unsafePlan = false;
     fail(QString());
 }
@@ -421,12 +459,11 @@ void SystemReleaseUpgrade::requestConfirmedReboot()
     emit changed();
     // Never reboot on stale in-memory state: ask DNF5 once more.
     RoOffline::readStatus(this, [this](const QString &error, bool pending, const QVariantMap &state) {
-        if (!error.isEmpty() || !RoOffline::hasPrepared(pending, state)) {
+        if (!error.isEmpty() || !pending) {
             m_rebootRequestRunning = false;
             m_offlineReady = false;
-            m_outcomeUnknown = true;
-            m_message = QStringLiteral("Hazırlanan yükseltme bulunamadı; yeniden başlatılmadı. ") + error;
-            emit changed();
+            markOutcomeUnknown(QStringLiteral("Hazırlanan yükseltme bulunamadı; yeniden başlatılmadı. ")
+                               + error);
             return;
         }
         beginConfirmedReboot();
@@ -478,37 +515,42 @@ void SystemReleaseUpgrade::beginConfirmedReboot()
 
 void SystemReleaseUpgrade::discardPrepared()
 {
-    if (!m_offlineReady || m_rebootRequestRunning || m_preparing)
+    // Also after a failed or unknown attempt: cleans DNF5's offline state and the journal.
+    if (!(m_offlineReady || m_outcomeUnknown) || m_rebootRequestRunning || m_preparing
+        || m_busy || m_discardRunning)
         return;
+    m_discardRunning = true;
     m_message = QStringLiteral("Hazırlanan yükseltme temizleniyor...");
     emit changed();
     RoOffline::clean(this, [this](const QString &error) {
         if (!error.isEmpty()) {
+            m_discardRunning = false;
             m_message = error + QStringLiteral(" Hazırlanan yükseltme korunuyor.");
             emit changed();
             return;
         }
         RoOffline::readStatus(this, [this](const QString &statusError, bool pending,
                                            const QVariantMap &state) {
+            m_discardRunning = false;
             if (!statusError.isEmpty() || RoOffline::hasPrepared(pending, state)
-                || !QFile::remove(journalPath())) {
-                m_outcomeUnknown = true;
-                m_message = QStringLiteral("Temizleme kesin doğrulanamadı. Güvenlik kaydı korundu. ")
-                            + statusError;
-                emit changed();
+                || (QFile::exists(journalPath()) && !QFile::remove(journalPath()))) {
+                markOutcomeUnknown(QStringLiteral("Temizleme kesin doğrulanamadı. Güvenlik kaydı "
+                                                  "korundu. ") + statusError);
                 return;
             }
             m_offlineReady = false;
+            m_outcomeUnknown = false;
             m_message = QStringLiteral("Yükseltme iptal edildi. Sistem Fedora %1 olarak kaldı.")
                             .arg(m_currentRelease);
             emit changed();
+            checkAvailability(m_channel);
         });
     });
 }
 
 void SystemReleaseUpgrade::acknowledgeNotApplied()
 {
-    if (!m_outcomeUnknown || m_busy || m_rebootRequestRunning)
+    if (!m_outcomeUnknown || m_busy || m_rebootRequestRunning || m_discardRunning)
         return;
     // Only clear the record when DNF5 holds no staged transaction any more.
     RoOffline::readStatus(this, [this](const QString &error, bool pending, const QVariantMap &state) {
@@ -527,5 +569,6 @@ void SystemReleaseUpgrade::acknowledgeNotApplied()
         m_offlineReady = false;
         m_message.clear();
         emit changed();
+        checkAvailability(m_channel);
     });
 }

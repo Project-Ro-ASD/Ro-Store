@@ -477,12 +477,20 @@ Item {
                         }
                         ThemedActionButton {
                             visible: releaseUpgrade.outcomeUnknown
-                            text: "Kaydı temizle"
+                            text: "Kalanları temizle"
+                            enabled: !releaseUpgrade.busy
+                            onClicked: releaseDiscardConfirmation.open()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.outcomeUnknown
+                            text: "Kaydı kapat"
+                            enabled: !releaseUpgrade.busy
                             onClicked: releaseUpgrade.acknowledgeNotApplied()
                         }
                     }
                     Button {
-                        visible: releaseUpgrade.planCount > 0 && !releaseUpgrade.offlineReady
+                        visible: (releaseUpgrade.ready || releaseUpgrade.unsafePlan || releaseUpgrade.preparing)
+                                 && releaseUpgrade.planCount > 0
                         flat: true
                         icon.name: releasePlanView.visible ? "arrow-down" : "arrow-right"
                         text: releasePlanView.visible ? "Ayrıntıları gizle"

@@ -86,6 +86,10 @@ signals:
 
 private:
     void fail(const QString &message);
+    // Outcome unknown: block new attempts but never leave buttons or the lock stuck.
+    void markOutcomeUnknown(const QString &message);
+    // Drops the target-release DNF5 session; only when no transaction can be running.
+    void disposeBackend();
     void releaseLock();
     void recoverFromJournal();
     void beginOfflineStage();
@@ -122,4 +126,6 @@ private:
     bool m_unsafePlan = false;
     bool m_rebootRequestRunning = false;
     bool m_locked = false;
+    bool m_discardRunning = false;
+    QString m_channel = QStringLiteral("beta");
 };
