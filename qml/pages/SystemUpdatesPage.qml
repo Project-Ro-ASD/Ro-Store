@@ -271,7 +271,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(page.width - 24, 540)
         modal: true
-        title: "Fedora " + releaseUpgrade.targetRelease + " yükseltmesini indir"
+        title: releaseUpgrade.targetLabel + " yükseltmesini indir"
         standardButtons: Dialog.Yes | Dialog.No
         onAccepted: releaseUpgrade.stageOffline()
         Label {
@@ -293,7 +293,7 @@ Item {
         anchors.centerIn: parent
         modal: true
         width: Math.min(page.width - 24, 540)
-        title: "Yeniden başlat ve Fedora " + releaseUpgrade.targetRelease + " sürümüne geç"
+        title: "Yeniden başlat ve " + releaseUpgrade.targetLabel + " sürümüne geç"
         standardButtons: Dialog.Yes | Dialog.No
         onAccepted: releaseUpgrade.requestConfirmedReboot()
         Label {
@@ -317,8 +317,8 @@ Item {
         Label {
             width: parent.width
             wrapMode: Text.WordWrap
-            text: "İndirilen Fedora " + releaseUpgrade.targetRelease + " paketleri silinecek ve sistem " +
-                  "Fedora " + releaseUpgrade.currentRelease + " olarak kalacak. İptal edilsin mi?"
+            text: "İndirilen " + releaseUpgrade.targetLabel + " paketleri silinecek ve sistem " +
+                  releaseUpgrade.currentLabel + " olarak kalacak. İptal edilsin mi?"
         }
     }
 
@@ -396,7 +396,8 @@ Item {
             CardFrame {
                 id: releaseCard
                 Layout.fillWidth: true
-                visible: releaseUpgrade.available || releaseUpgrade.busy || releaseUpgrade.offlineReady
+                // Yalnız akış başladıktan sonra; yeni sürümü ReleaseAnnouncement duyurur.
+                visible: releaseUpgrade.busy || releaseUpgrade.offlineReady || releaseUpgrade.message.length > 0
                          || releaseUpgrade.outcomeUnknown || releaseUpgrade.completed
                 padding: RoTokens.spaceLg
                 radius: RoTokens.radiusLg
@@ -416,16 +417,15 @@ Item {
                         text: releaseUpgrade.completed ? "Yükseltme tamamlandı"
                               : releaseUpgrade.outcomeUnknown ? "Yükseltme uygulanmadı"
                               : releaseUpgrade.offlineReady ? "Yeniden başlatmaya hazır"
-                              : releaseUpgrade.preparing ? "Fedora " + releaseUpgrade.targetRelease + " indiriliyor"
-                              : releaseUpgrade.ready ? "Fedora " + releaseUpgrade.targetRelease + " planı hazır"
+                              : releaseUpgrade.preparing ? releaseUpgrade.targetLabel + " indiriliyor"
+                              : releaseUpgrade.ready ? releaseUpgrade.targetLabel + " planı hazır"
                               : releaseUpgrade.busy ? "Yükseltme hesaplanıyor"
-                              : "Fedora " + releaseUpgrade.targetRelease + " kullanıma hazır"
+                              : releaseUpgrade.targetLabel + " yayında"
                     }
                     Label {
                         Layout.fillWidth: true
                         text: releaseUpgrade.message.length > 0 ? releaseUpgrade.message
-                              : "Ro-ASD, Fedora " + releaseUpgrade.currentRelease + " tabanından Fedora "
-                                + releaseUpgrade.targetRelease + " tabanına geçebilir. Önce ne değişeceğini "
+                              : "Şu an " + releaseUpgrade.currentLabel + " kullanıyorsun. Önce ne değişeceğini "
                                 + "görürsün; onaylamadan hiçbir şey indirilmez ya da kurulmaz."
                         wrapMode: Text.WordWrap
                         color: page.secondaryText
@@ -686,9 +686,22 @@ Item {
             // Ro-ASD sürüm duyurusu: çevrimdışı hazırlık sürmüyorsa görünür.
             ReleaseAnnouncement {
                 Layout.fillWidth: true
-                visible: hasInfo && !dismissed && !stageCard.active
-                releaseInfo: page.releaseInfo
-                onDetailsRequested: pageScroll.contentY = 0
+                visible: hasInfo && !dismissed && !stageCard.active && !releaseCard.visible
+                // QA önizlemesi (page.releaseInfo) yoksa gerçek veri SystemReleaseUpgrade'den gelir.
+                releaseInfo: page.releaseInfo ? page.releaseInfo
+                             : releaseUpgrade.available ? {
+                                   name: releaseUpgrade.targetLabel,
+                                   version: releaseUpgrade.targetRelease,
+                                   current: releaseUpgrade.currentRelease,
+                                   summary: "Şu an " + releaseUpgrade.currentLabel + " kullanıyorsun. "
+                                            + "Uygulamaların, dosyaların ve ayarların korunur."
+                               }
+                             : null
+                onDetailsRequested: {
+                    if (!page.releaseInfo)
+                        releaseUpgrade.resolve()
+                    pageScroll.contentY = 0
+                }
             }
 
             // Özet kutusu

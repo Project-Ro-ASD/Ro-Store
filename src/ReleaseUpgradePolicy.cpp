@@ -49,4 +49,19 @@ qulonglong requiredFreeBytes(qulonglong planBytes)
     return planBytes * 2 + extra;
 }
 
+QString productLabel(const QString &productName, const QString &productRelease,
+                     const QString &baseRelease, const QString &fedoraRelease)
+{
+    const QString name = productName.trimmed().isEmpty() ? QStringLiteral("Ro-ASD")
+                                                         : productName.trimmed();
+    bool productOk = false, baseOk = false, fedoraOk = false;
+    const int product = productRelease.toInt(&productOk);
+    const int base = baseRelease.toInt(&baseOk);
+    const int fedora = fedoraRelease.toInt(&fedoraOk);
+    if (!productOk || !baseOk || !fedoraOk || product <= 0 || base <= 0 || fedora <= 0)
+        return name;
+    const int target = product - base + fedora;
+    return target > 0 ? name + QLatin1Char(' ') + QString::number(target) : name;
+}
+
 } // namespace ReleaseUpgradePolicy

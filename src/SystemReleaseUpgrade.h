@@ -23,6 +23,9 @@ class SystemReleaseUpgrade : public QObject {
     Q_PROPERTY(QObject* transactionManager READ transactionManager WRITE setTransactionManager NOTIFY changed)
     Q_PROPERTY(QString currentRelease READ currentRelease NOTIFY changed)
     Q_PROPERTY(QString targetRelease READ targetRelease NOTIFY changed)
+    // Ro-ASD names for the user ("Ro-ASD 44" → "Ro-ASD 45"); Fedora numbers stay internal.
+    Q_PROPERTY(QString currentLabel READ currentLabel NOTIFY changed)
+    Q_PROPERTY(QString targetLabel READ targetLabel NOTIFY changed)
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(bool checking READ checking NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -49,6 +52,8 @@ public:
     void setTransactionManager(QObject *manager);
     QString currentRelease() const { return m_currentRelease; }
     QString targetRelease() const { return m_targetRelease; }
+    QString currentLabel() const { return labelFor(m_currentRelease); }
+    QString targetLabel() const { return labelFor(m_targetRelease); }
     bool available() const { return m_available; }
     bool checking() const { return m_checking; }
     bool busy() const { return m_busy; }
@@ -86,6 +91,8 @@ signals:
 
 private:
     void fail(const QString &message);
+    void readProductRelease();
+    QString labelFor(const QString &fedoraRelease) const;
     // Outcome unknown: block new attempts but never leave buttons or the lock stuck.
     void markOutcomeUnknown(const QString &message);
     // Drops the target-release DNF5 session; only when no transaction can be running.
@@ -105,6 +112,9 @@ private:
     QPointer<QProcess> m_rebootProcess;
     QHash<QString, qulonglong> m_downloadById;
     QString m_currentRelease;
+    QString m_productName;
+    QString m_productRelease;
+    QString m_productBaseRelease;
     QString m_targetRelease;
     QString m_message;
     QString m_planText;

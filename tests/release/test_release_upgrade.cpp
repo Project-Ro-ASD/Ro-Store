@@ -36,6 +36,23 @@ private slots:
         QVERIFY(!isKnownAction(QString()));
     }
 
+    void userSeesRoAsdNamesNotFedoraNumbers()
+    {
+        const QString name = QStringLiteral("Ro-ASD");
+        QCOMPARE(productLabel(name, QStringLiteral("44"), QStringLiteral("44"), QStringLiteral("45")),
+                 QStringLiteral("Ro-ASD 45"));
+        // An own numbering with a fixed offset from the Fedora base carries over.
+        QCOMPARE(productLabel(name, QStringLiteral("2"), QStringLiteral("44"), QStringLiteral("45")),
+                 QStringLiteral("Ro-ASD 3"));
+        // Without release metadata or with a non-numeric product version: the name alone.
+        QCOMPARE(productLabel(QString(), QString(), QString(), QStringLiteral("45")),
+                 QStringLiteral("Ro-ASD"));
+        QCOMPARE(productLabel(name, QStringLiteral("v2"), QStringLiteral("44"), QStringLiteral("45")),
+                 QStringLiteral("Ro-ASD"));
+        QCOMPARE(productLabel(name, QStringLiteral("44"), QStringLiteral("44"), QString()),
+                 QStringLiteral("Ro-ASD"));
+    }
+
     void freeSpaceKeepsTwiceThePlanAndAReserve()
     {
         const qulonglong gib = 1024ull * 1024ull * 1024ull;

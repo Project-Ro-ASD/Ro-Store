@@ -51,7 +51,38 @@ SystemReleaseUpgrade::SystemReleaseUpgrade(QObject *parent) : QObject(parent)
     if (CatalogModel::isFedoraRelease(version))
         m_currentRelease = version;
     m_network = new QNetworkAccessManager(this);
+    readProductRelease();
     recoverFromJournal();
+}
+
+void SystemReleaseUpgrade::readProductRelease()
+{
+    // Shell-style KEY="value" lines written by the ro-asd-release package.
+    QFile file(QStringLiteral("/usr/lib/ro-asd/release"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    const QStringList lines = QString::fromUtf8(file.read(16 * 1024)).split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString key = line.left(eq).trimmed();
+        QString value = line.mid(eq + 1).trimmed();
+        if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
+            value = value.mid(1, value.size() - 2);
+        if (key == QLatin1String("RO_ASD_NAME"))
+            m_productName = value.left(64);
+        else if (key == QLatin1String("RO_ASD_PRODUCT_RELEASE"))
+            m_productRelease = value.left(16);
+        else if (key == QLatin1String("RO_ASD_BASE_RELEASE"))
+            m_productBaseRelease = value.left(16);
+    }
+}
+
+QString SystemReleaseUpgrade::labelFor(const QString &fedoraRelease) const
+{
+    return ReleaseUpgradePolicy::productLabel(m_productName, m_productRelease,
+                                              m_productBaseRelease, fedoraRelease);
 }
 
 SystemReleaseUpgrade::~SystemReleaseUpgrade()
@@ -98,7 +129,8 @@ void SystemReleaseUpgrade::recoverFromJournal()
         // The offline transaction ran and the system now reports the new release.
         QFile::remove(journalPath());
         m_completed = true;
-        m_message = QStringLiteral("Sistem Fedora %1 sürümüne yükseltildi.").arg(to);
+        m_message = QStringLiteral("%1 sürümüne geçildi. Uygulamaların, dosyaların ve ayarların yerinde.")
+                        .arg(labelFor(to));
         return;
     }
     if (journal.value(QStringLiteral("boot_id")).toString() == bootId()) {
@@ -115,16 +147,16 @@ void SystemReleaseUpgrade::recoverFromJournal()
         m_busy = false;
         if (error.isEmpty() && pending) {
             m_offlineReady = true;
-            m_message = QStringLiteral("Fedora %1 yükseltmesi hâlâ hazır bekliyor. Uygulamak için "
-                                       "aşağıdan yeniden başlatın ya da iptal edin.").arg(m_targetRelease);
+            m_message = QStringLiteral("%1 yükseltmesi hâlâ hazır bekliyor. Uygulamak için "
+                                       "aşağıdan yeniden başlatın ya da iptal edin.").arg(targetLabel());
             emit changed();
             return;
         }
         m_outcomeUnknown = true;
         m_message = QStringLiteral(
-            "Bilgisayar yeniden başladı ama sistem hâlâ Fedora %1; yükseltme uygulanmadı ya da "
+            "Bilgisayar yeniden başladı ama sistem hâlâ %1; yükseltme uygulanmadı ya da "
             "yarıda kaldı. Kurulu sistem çalışıyor. Kalan dosyaları temizleyip daha sonra yeniden "
-            "deneyebilirsiniz.").arg(m_currentRelease);
+            "deneyebilirsiniz.").arg(currentLabel());
         if (!error.isEmpty())
             m_message += QLatin1Char(' ') + error;
         else if (RoOffline::hasPrepared(pending, state))
@@ -234,8 +266,8 @@ void SystemReleaseUpgrade::resolve()
     m_removalText.clear();
     m_planCount = m_removalCount = m_downgradeCount = 0;
     m_planBytes = 0;
-    m_message = QStringLiteral("Fedora %1 yükseltmesi hesaplanıyor. Bu birkaç dakika sürebilir...")
-                    .arg(m_targetRelease);
+    m_message = QStringLiteral("%1 yükseltmesi hesaplanıyor. Bu birkaç dakika sürebilir...")
+                    .arg(targetLabel());
     emit changed();
 
     RoOffline::readStatus(this, [this](const QString &error, bool pending, const QVariantMap &state) {
@@ -328,9 +360,9 @@ void SystemReleaseUpgrade::onPlanResolved(const QVariantList &items, qulonglong 
         m_message = QStringLiteral("Güvenlik engeli: plan tanınmayan bir işlem içeriyor. "
                                    "Yükseltme hazırlanmayacak.");
     } else {
-        m_message = QStringLiteral("Fedora %1 planı hazır: %2 değişiklik, %3 kaldırma, yaklaşık "
+        m_message = QStringLiteral("%1 planı hazır: %2 değişiklik, %3 kaldırma, yaklaşık "
                                    "%4 MiB indirme.")
-                        .arg(m_targetRelease).arg(m_planCount).arg(m_removalCount)
+                        .arg(targetLabel()).arg(m_planCount).arg(m_removalCount)
                         .arg(QString::number(bytes / 1048576.0, 'f', 0));
     }
     qInfo() << "RELEASE UPGRADE PLAN:" << m_targetRelease << items.size() << "items,"
@@ -413,8 +445,8 @@ void SystemReleaseUpgrade::beginOfflineStage()
     m_ready = false;
     m_progressPercent = 0;
     m_downloadById.clear();
-    m_message = QStringLiteral("Fedora %1 paketleri indiriliyor. Bilgisayarı kullanmaya devam "
-                               "edebilirsiniz; şimdi hiçbir şey kurulmaz.").arg(m_targetRelease);
+    m_message = QStringLiteral("%1 indiriliyor. Bilgisayarı kullanmaya devam "
+                               "edebilirsiniz; şimdi hiçbir şey kurulmaz.").arg(targetLabel());
     emit changed();
     m_backend->executeResolvedTransaction(false, true);
 }
@@ -431,8 +463,8 @@ void SystemReleaseUpgrade::verifyOfflineStatus()
         m_offlineReady = true;
         m_busy = false;
         m_progressPercent = 100;
-        m_message = QStringLiteral("Fedora %1 yükseltmesi hazır. Yeniden başlattığınızda uygulanacak; "
-                                   "bu sırada bilgisayarı kapatmayın.").arg(m_targetRelease);
+        m_message = QStringLiteral("%1 yükseltmesi hazır. Yeniden başlattığınızda uygulanacak; "
+                                   "bu sırada bilgisayarı kapatmayın.").arg(targetLabel());
         releaseLock();
         emit changed();
     });
@@ -540,8 +572,8 @@ void SystemReleaseUpgrade::discardPrepared()
             }
             m_offlineReady = false;
             m_outcomeUnknown = false;
-            m_message = QStringLiteral("Yükseltme iptal edildi. Sistem Fedora %1 olarak kaldı.")
-                            .arg(m_currentRelease);
+            m_message = QStringLiteral("Yükseltme iptal edildi. Sistem %1 olarak kaldı.")
+                            .arg(currentLabel());
             emit changed();
             checkAvailability(m_channel);
         });

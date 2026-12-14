@@ -12,4 +12,9 @@ bool isProtectedPackage(const QString &name);
 bool isKnownAction(const QString &action);
 // Free space /var needs before staging: downloads stay cached until the offline run.
 qulonglong requiredFreeBytes(qulonglong planBytes);
+// What the user sees for a Fedora base release, from /usr/lib/ro-asd/release:
+// "Ro-ASD 45" while the product number follows the base (with a fixed offset),
+// otherwise just the product name.
+QString productLabel(const QString &productName, const QString &productRelease,
+                     const QString &baseRelease, const QString &fedoraRelease);
 }
