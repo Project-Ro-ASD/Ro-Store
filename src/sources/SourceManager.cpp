@@ -720,10 +720,17 @@ void SourceManager::detectSystem()
             QStringLiteral("fedora")
         );
 
+    // Fedora releases that have a published Ro-ASD channel tree on R2.
+    // Add a release here only after channels/fedora/N/ exists; otherwise
+    // the repository installed below would fail closed on that system.
+    static const QStringList supportedReleases = {
+        QStringLiteral("44")
+    };
+
     const bool supportedVersion =
-        newVersion == QStringLiteral("44")
-        || newVersion.startsWith(
-            QStringLiteral("44.")
+        supportedReleases.contains(newVersion)
+        || supportedReleases.contains(
+            newVersion.section(QLatin1Char('.'), 0, 0)
         );
 
     const bool supportedArchitecture =
@@ -763,17 +770,25 @@ bool SourceManager::isOfficialRoAsdBetaSource(
     const QString &mirrorList
 )
 {
-    // ro-asd-repos 0.1.5+ serves Beta from R2 through a signed
-    // channel pointer. The frozen legacy repo.ro-asd.org tree no
-    // longer receives packages, so it is not accepted.
-    static const QString officialMirrorList =
+    // ro-asd-repos 0.1.7+ selects the channel tree by $releasever so
+    // that a Fedora release upgrade switches Ro-ASD channels too.
+    // 0.1.5-0.1.6 pinned Fedora 44 and remain valid on Fedora 44
+    // systems installed from the first beta images. The frozen legacy
+    // repo.ro-asd.org tree no longer receives packages, so it is not
+    // accepted.
+    static const QStringList officialMirrorLists = {
+        QStringLiteral(
+            "https://packages.ro-asd.org/"
+            "channels/fedora/$releasever/beta/$basearch.txt"
+        ),
         QStringLiteral(
             "https://packages.ro-asd.org/"
             "channels/fedora/44/beta/$basearch.txt"
-        );
+        )
+    };
 
     return baseUrl.trimmed().isEmpty()
-        && mirrorList.trimmed() == officialMirrorList;
+        && officialMirrorLists.contains(mirrorList.trimmed());
 }
 
 

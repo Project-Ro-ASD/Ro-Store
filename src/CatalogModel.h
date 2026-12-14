@@ -75,8 +75,12 @@ public:
     // snapshot DNF sees for this channel and architecture.
     Q_INVOKABLE void loadChannel(const QString &channel);
 
-    static QUrl catalogUrlFromPointer(const QByteArray &pointer);
-    static QUrl channelPointerUrl(const QString &channel, const QString &architecture);
+    // Both follow the installed Fedora release (os-release VERSION_ID), as the
+    // ro-asd-repos mirrorlist does through $releasever.
+    static QUrl catalogUrlFromPointer(const QByteArray &pointer, const QString &fedoraRelease);
+    static QUrl channelPointerUrl(const QString &channel, const QString &architecture,
+                                  const QString &fedoraRelease);
+    static bool isFedoraRelease(const QString &value);
     Q_INVOKABLE QVariantList searchSnapshot(const QString &query) const;
     // Süzgeçten bağımsız tüm katalog (birleşik katalog için). Alanlar: id, packageName,
     // name, summary, description, category, developer, version, iconUrl, featured, priority.

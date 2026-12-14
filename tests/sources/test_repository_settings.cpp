@@ -45,6 +45,13 @@ private slots:
             QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/beta/$basearch.txt");
         QVERIFY(SourceManager::isOfficialRoAsdBetaSource(QString(), official));
         QVERIFY(SourceManager::isOfficialRoAsdBetaSource(QString(), QStringLiteral("  ") + official));
+        // ro-asd-repos 0.1.7+ follows $releasever; 0.1.5-0.1.6 stays valid on Fedora 44.
+        QVERIFY(SourceManager::isOfficialRoAsdBetaSource(QString(),
+            QStringLiteral("https://packages.ro-asd.org/channels/fedora/$releasever/beta/$basearch.txt")));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(QString(),
+            QStringLiteral("https://packages.ro-asd.org/channels/fedora/45/beta/$basearch.txt")));
+        QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(QString(),
+            QStringLiteral("https://packages.ro-asd.org/channels/fedora/$releasever/dev/$basearch.txt")));
 
         // Frozen legacy repository and look-alike sources are rejected.
         QVERIFY(!SourceManager::isOfficialRoAsdBetaSource(

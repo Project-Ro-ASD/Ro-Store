@@ -128,11 +128,19 @@ private slots:
     {
         const QString id(64, QLatin1Char('a'));
         const QByteArray pointer = "https://packages.ro-asd.org/snapshots/fedora/44/" + id.toLatin1() + "/\n";
-        QCOMPARE(CatalogModel::catalogUrlFromPointer(pointer),
+        QCOMPARE(CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("44")),
                  QUrl(QStringLiteral("https://packages.ro-asd.org/snapshots/fedora/44/") + id
                       + QStringLiteral("/store/catalog.json")));
-        QCOMPARE(CatalogModel::catalogUrlFromPointer("# mirrorlist\n\n" + pointer),
-                 CatalogModel::catalogUrlFromPointer(pointer));
+        QCOMPARE(CatalogModel::catalogUrlFromPointer("# mirrorlist\n\n" + pointer, QStringLiteral("44")),
+                 CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("44")));
+        // A pointer of another Fedora release never loads, e.g. a cached 44 pointer after 44->45.
+        QVERIFY(!CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("45")).isValid());
+        const QByteArray pointer45 = "https://packages.ro-asd.org/snapshots/fedora/45/" + id.toLatin1() + "/\n";
+        QCOMPARE(CatalogModel::catalogUrlFromPointer(pointer45, QStringLiteral("45")),
+                 QUrl(QStringLiteral("https://packages.ro-asd.org/snapshots/fedora/45/") + id
+                      + QStringLiteral("/store/catalog.json")));
+        QVERIFY(!CatalogModel::catalogUrlFromPointer(pointer, QString()).isValid());
+        QVERIFY(!CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("4.4")).isValid());
     }
 
     void untrustedPointersAreRejected()
@@ -151,17 +159,25 @@ private slots:
             QByteArray(5000, 'a'),
         };
         for (const QByteArray &pointer : pointers)
-            QVERIFY2(!CatalogModel::catalogUrlFromPointer(pointer).isValid(), pointer.constData());
+            QVERIFY2(!CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("44")).isValid(), pointer.constData());
     }
 
     void channelPointerUrlIsLimitedToOfficialChannels()
     {
-        QCOMPARE(CatalogModel::channelPointerUrl(QStringLiteral("beta"), QStringLiteral("aarch64")),
+        const QString f44 = QStringLiteral("44");
+        QCOMPARE(CatalogModel::channelPointerUrl(QStringLiteral("beta"), QStringLiteral("aarch64"), f44),
                  QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/beta/aarch64.txt")));
-        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("../beta"), QStringLiteral("x86_64")).isValid());
-        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("stable"), QStringLiteral("i686")).isValid());
+        QCOMPARE(CatalogModel::channelPointerUrl(QStringLiteral("stable"), QStringLiteral("x86_64"),
+                                                 QStringLiteral("45")),
+                 QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/45/stable/x86_64.txt")));
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("../beta"), QStringLiteral("x86_64"), f44).isValid());
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("stable"), QStringLiteral("i686"), f44).isValid());
         QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("kernel-experimental"),
-                                                 QStringLiteral("x86_64")).isValid());
+                                                 QStringLiteral("x86_64"), f44).isValid());
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("beta"), QStringLiteral("x86_64"),
+                                                 QStringLiteral("../44")).isValid());
+        QVERIFY(!CatalogModel::channelPointerUrl(QStringLiteral("beta"), QStringLiteral("x86_64"),
+                                                 QString()).isValid());
     }
 };
 

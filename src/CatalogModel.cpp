@@ -29,6 +29,13 @@ QString rpmArchitecture()
     return {};
 }
 
+// QSysInfo::productVersion() is VERSION_ID from os-release on Linux.
+QString installedFedoraRelease()
+{
+    const QString version = QSysInfo::productVersion();
+    return CatalogModel::isFedoraRelease(version) ? version : QString();
+}
+
 } // namespace
 
 CatalogModel::CatalogModel(QObject *parent)
@@ -283,25 +290,35 @@ void CatalogModel::load(const QUrl &url)
     });
 }
 
-QUrl CatalogModel::channelPointerUrl(const QString &channel, const QString &architecture)
+bool CatalogModel::isFedoraRelease(const QString &value)
+{
+    static const QRegularExpression release(QStringLiteral("^[1-9][0-9]{1,2}$"));
+    return release.match(value).hasMatch();
+}
+
+QUrl CatalogModel::channelPointerUrl(const QString &channel, const QString &architecture,
+                                     const QString &fedoraRelease)
 {
     static const QStringList channels = {
         QStringLiteral("dev"), QStringLiteral("beta"), QStringLiteral("stable")
     };
     if (!channels.contains(channel)
-        || (architecture != QStringLiteral("x86_64") && architecture != QStringLiteral("aarch64")))
+        || (architecture != QStringLiteral("x86_64") && architecture != QStringLiteral("aarch64"))
+        || !isFedoraRelease(fedoraRelease))
         return {};
-    return QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/44/")
-                + channel + QLatin1Char('/') + architecture + QStringLiteral(".txt"));
+    return QUrl(QStringLiteral("https://packages.ro-asd.org/channels/fedora/") + fedoraRelease
+                + QLatin1Char('/') + channel + QLatin1Char('/') + architecture + QStringLiteral(".txt"));
 }
 
-QUrl CatalogModel::catalogUrlFromPointer(const QByteArray &pointer)
+QUrl CatalogModel::catalogUrlFromPointer(const QByteArray &pointer, const QString &fedoraRelease)
 {
-    // A channel pointer names exactly one immutable snapshot on the official origin.
-    static const QRegularExpression snapshot(QStringLiteral(
-        "^https://packages\\.ro-asd\\.org/snapshots/fedora/44/[0-9a-f]{64}/$"));
-    if (pointer.size() > kMaxPointerBytes)
+    // A channel pointer names exactly one immutable snapshot of this Fedora release
+    // on the official origin.
+    if (pointer.size() > kMaxPointerBytes || !isFedoraRelease(fedoraRelease))
         return {};
+    const QRegularExpression snapshot(QStringLiteral(
+        "^https://packages\\.ro-asd\\.org/snapshots/fedora/") + fedoraRelease
+        + QStringLiteral("/[0-9a-f]{64}/$"));
     for (const QByteArray &raw : pointer.split('\n')) {
         const QString line = QString::fromUtf8(raw).trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
@@ -317,7 +334,8 @@ void CatalogModel::loadChannel(const QString &channel)
 {
     if (m_loading)
         return;
-    const QUrl pointerUrl = channelPointerUrl(channel, rpmArchitecture());
+    const QString fedoraRelease = installedFedoraRelease();
+    const QUrl pointerUrl = channelPointerUrl(channel, rpmArchitecture(), fedoraRelease);
     if (!pointerUrl.isValid()) {
         setError(QStringLiteral("Bu sistem için Ro-ASD kataloğu bulunmuyor."));
         return;
@@ -338,7 +356,7 @@ void CatalogModel::loadChannel(const QString &channel)
             reply->abort();
     });
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply, pointerUrl, channel]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, pointerUrl, channel, fedoraRelease]() {
         reply->deleteLater();
         // The last pointer this channel served, kept next to the catalog cache.
         const QString cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -354,13 +372,13 @@ void CatalogModel::loadChannel(const QString &channel)
         {
             QFile file(pointerPath);
             if (file.open(QIODevice::ReadOnly))
-                previousUrl = catalogUrlFromPointer(file.read(kMaxPointerBytes + 1));
+                previousUrl = catalogUrlFromPointer(file.read(kMaxPointerBytes + 1), fedoraRelease);
         }
         m_pendingPointer.clear();
         m_pendingPointerPath.clear();
         m_previousCatalogUrl = QUrl();
 
-        QUrl catalogUrl = catalogUrlFromPointer(pointer);
+        QUrl catalogUrl = catalogUrlFromPointer(pointer, fedoraRelease);
         if (catalogUrl.isValid() && catalogUrl != previousUrl) {
             // Saved by commitPendingPointer() once this snapshot's catalog has loaded.
             m_pendingPointer = pointer;
