@@ -98,7 +98,8 @@ void FirmwareManager::refresh()
         const QByteArray output = process->readAllStandardOutput();
         // Çıkış kodu 2: güncellenecek bir şey yok.
         if (status != QProcess::NormalExit || (code != 0 && code != 2)) {
-            m_message = QStringLiteral("Donanım yazılımı güncellemeleri denetlenemedi.");
+            // fwupd hizmeti yoksa ya da LVFS üst verisi henüz inmediyse bölüm gizli kalır.
+            m_updates.clear();
             qWarning() << "FIRMWARE CHECK FAILED:" << code << process->readAllStandardError().left(400);
         } else {
             m_updates = parseUpdates(output);
