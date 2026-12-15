@@ -153,7 +153,7 @@ Item {
             wrapMode: Text.WordWrap
             text: updateCache.rpmCount + " RPM dosyası silinecek. " +
                   "Bu dosyalar daha sonra yeniden indirilmek zorunda kalabilir. " +
-                  "Sistem paketleri ve Fedora'nın DNF önbelleği etkilenmez."
+                  "Sistem paketleri ve DNF önbelleği etkilenmez."
         }
     }
 
@@ -1559,7 +1559,7 @@ Item {
                     Layout.fillWidth: true
                     Label {
                         Layout.fillWidth: true
-                        text: "Gelişmiş: Fedora güncelleme durumu"
+                        text: "Gelişmiş: Sistem güncelleme durumu"
                         font.family: metrics.systemFont.family
                         font.pixelSize: metrics.fontBody
                         font.bold: true

@@ -431,7 +431,7 @@ void FedoraPackageModel::runQuery(const QString &name)
             return;
         m_process = nullptr;
         setLoading(false);
-        setError(QStringLiteral("DNF5 başlatılamadı. Fedora'da dnf5 kurulu olmalı."));
+        setError(QStringLiteral("DNF5 başlatılamadı. Sistemde dnf5 kurulu olmalı."));
         process->deleteLater();
     });
 
