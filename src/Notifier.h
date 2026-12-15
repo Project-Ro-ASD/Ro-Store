@@ -17,8 +17,6 @@ class KNotification;
 class Notifier : public QObject
 {
     Q_OBJECT
-    // Tek örnek: ikinci "ro-store" çağrısı açık olana bu arayüzden ulaşır (main.cpp).
-    Q_CLASSINFO("D-Bus Interface", "org.projectro.RoStore")
 public:
     explicit Notifier(QObject *parent = nullptr);
 
@@ -34,9 +32,11 @@ public:
     // Bildirim gönderildiyse ya da güncellendiyse true döner.
     Q_INVOKABLE bool updatesAvailable(int count);
 
-public slots:
-    // D-Bus: org.projectro.RoStore.Activate. Açık pencereyi öne getirir, bölümü açar.
-    Q_SCRIPTABLE void Activate(const QString &section, const QString &activationToken);
+    // Yeniden başlatmada uygulanan DNF5 çevrimdışı işleminin sonucu (OfflineOutcome).
+    void offlineUpdateFinished(bool success);
+
+    // Hazırlanmış güncellemeler yeniden başlatmayı bekliyor. Günde en çok bir kez.
+    void restartPending();
 
 signals:
     // Güncelleme bildirimi kapandı (kullanıcı kapattı ya da eylem seçildi).
@@ -48,8 +48,10 @@ signals:
 private:
     KNotification *create(const QString &eventId, bool persistent);
     void addOpenAction(KNotification *notification, const QString &label, const QString &section);
+    static void requestReboot();
     static bool windowActive();
 
     QPointer<KNotification> m_updates;
+    QPointer<KNotification> m_restart;
     bool m_busyHintShown = false;
 };

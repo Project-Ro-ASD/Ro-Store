@@ -62,6 +62,10 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_bindir}/ro-store
 %{_libexecdir}/ro-store/ro-store-repo-helper
 %{_datadir}/applications/org.projectro.RoStore.desktop
+%dir %{_datadir}/plasma
+%dir %{_datadir}/plasma/systemsettings
+%dir %{_datadir}/plasma/systemsettings/externalmodules
+%{_datadir}/plasma/systemsettings/externalmodules/org.projectro.RoStore.updates.desktop
 %{_datadir}/metainfo/org.projectro.RoStore.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/ro-store.svg
 %{_datadir}/knotifications6/org.projectro.RoStore.notifyrc

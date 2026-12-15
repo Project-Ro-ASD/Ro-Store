@@ -23,6 +23,9 @@
 
 #include "TrayController.h"
 #include "Notifier.h"
+#include "OfflineOutcome.h"
+#include "UpdateWatcher.h"
+#include "navigation/LinkRouter.h"
 #include "QaMode.h"
 #include "CatalogModel.h"
 #include "FedoraPackageModel.h"
@@ -163,52 +166,33 @@ static int checkImageWithQt(const QString &rawUrl)
 namespace {
 const QString kDesktopId = QStringLiteral("org.projectro.RoStore");
 
-// ro-store --check-updates: systemd kullanıcı zamanlayıcısının çalıştırdığı pencere açmayan denetim
-// (packaging/systemd). Ro-Store zaten açıksa hiçbir şey yapmaz; açık olan kendi denetimini yapar.
-// Bildirim gönderildiyse kullanıcı ona dokunana ya da kapatana kadar (en çok 1 saat) bekler,
-// "Güncellemeleri göster" seçilirse Ro-Store'u güncellemeler bölümünde başlatır.
+// ro-store --check-updates: systemd kullanıcı zamanlayıcısının (packaging/systemd) ya da
+// kapanan Ro-Store'un başlattığı pencere açmayan denetim; ayrıntı UpdateWatcher.h'de.
+// Ro-Store açıksa hiçbir şey yapmaz: güncellemeleri o denetler ve tepside o durur.
 int runUpdateCheck(int argc, char *argv[])
 {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
+    if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");   // oturum yok: yalnız bildirim, tepsi yok
+    QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
     QGuiApplication::setDesktopFileName(kDesktopId);
 
+    // Ro-Store kapanırken bizi başlattıysa D-Bus adını bırakması birkaç saniye sürebilir.
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (bus.isConnected() && bus.interface()
-        && bus.interface()->isServiceRegistered(NavigationService::serviceName()).value())
+    auto storeRunning = [&bus] {
+        return bus.isConnected() && bus.interface()
+            && bus.interface()->isServiceRegistered(NavigationService::serviceName()).value();
+    };
+    for (int waited = 0; storeRunning() && waited < 5000; waited += 250) {
+        QEventLoop loop;
+        QTimer::singleShot(250, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    if (storeRunning())
         return 0;
 
-    Notifier notifier;
-    SystemUpdateModel model;
-    bool handled = false;
-
-    auto quitSoon = [&app] { QTimer::singleShot(1000, &app, &QCoreApplication::quit); };
-    QObject::connect(&model, &SystemUpdateModel::updatesChanged, &app, [&] {
-        if (handled || !model.checked())
-            return;
-        handled = true;
-        qInfo() << "UPDATE CHECK:" << model.updateCount() << "update(s)";
-        if (!notifier.updatesAvailable(model.updateCount()))
-            quitSoon();
-    });
-    QObject::connect(&model, &SystemUpdateModel::errorChanged, &app, [&] {
-        if (handled || model.error().isEmpty())
-            return;
-        handled = true;
-        qWarning() << "UPDATE CHECK FAILED:" << model.error();
-        quitSoon();
-    });
-    QObject::connect(&notifier, &Notifier::updatesNotificationClosed, &app, quitSoon);
-    QObject::connect(&notifier, &Notifier::activateRequested, &app,
-                     [&](const QString &section) {
-        // Etkinleştirme jetonu Notifier tarafından ortama yazıldı; yeni süreç onu devralır.
-        QProcess::startDetached(QStringLiteral("ro-store"),
-                                {QStringLiteral("--section"), section});
-        quitSoon();
-    });
-    QTimer::singleShot(60 * 60 * 1000, &app, &QCoreApplication::quit);
-
-    model.refresh();
+    UpdateWatcher watcher;
+    watcher.start();
     return app.exec();
 }
 
@@ -248,6 +232,20 @@ int main(int argc, char *argv[])
     }
     app.setQuitOnLastWindowClosed(false);
 
+    if (!QaMode::enabled()) {
+        // Yeniden başlatmada uygulanan güncelleme başarıyla bittiyse güvenlik kaydını kapat.
+        if (OfflineOutcome::settleFinishedJournal())
+            qInfo() << "Offline update finished; Ro-Store safety journal closed.";
+        // Kapanırken: bekleyen güncelleme varsa tepsi simgesini ve günlük denetimi
+        // pencere açmayan denetim sürdürür (UpdateWatcher).
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, [] {
+            QProcess::startDetached(QStringLiteral("systemctl"),
+                                    {QStringLiteral("--user"), QStringLiteral("start"),
+                                     QStringLiteral("--no-block"),
+                                     QStringLiteral("ro-store-update-check.service")});
+        });
+    }
+
     TrayController trayController;
     qmlRegisterSingletonInstance(
         "RoStore", 1, 0, "TrayController", &trayController
@@ -275,6 +273,16 @@ int main(int argc, char *argv[])
                      &trayController, &TrayController::showRequested);
     qmlRegisterSingletonInstance("RoStore", 1, 0, "ExternalNavigation", &navigation);
 
+    // appstream:// bağlantıları ve .rpm/.flatpakref/.flatpakrepo dosyaları (Exec=ro-store %U).
+    const QStringList startLinks = LinkRouter::linkArguments(args);
+    LinkRouter linkRouter;
+    linkRouter.setNavigation(&navigation);
+    qmlRegisterSingletonInstance("RoStore", 1, 0, "ExternalLinks", &linkRouter);
+    QObject::connect(&applicationService, &ApplicationService::openRequested,
+                     &linkRouter, &LinkRouter::open);
+    QObject::connect(&applicationService, &ApplicationService::sectionRequested,
+                     &notifier, &Notifier::activateRequested);
+
     QDBusConnection sessionBus = QDBusConnection::sessionBus();
     const bool navigationAllowed =
         !QaMode::enabled() || args.contains(QStringLiteral("--qa-navigation"));
@@ -286,12 +294,25 @@ int main(int argc, char *argv[])
         if (!sessionBus.registerService(NavigationService::serviceName())) {
             sessionBus.unregisterObject(NavigationService::objectPath());
             sessionBus.unregisterObject(ApplicationService::objectPath());
-            const QDBusMessage reply = sessionBus.call(
-                QDBusMessage::createMethodCall(NavigationService::serviceName(),
-                                               ApplicationService::objectPath(),
-                                               ApplicationService::interfaceName(),
-                                               QStringLiteral("Activate")),
-                QDBus::Block, 5000);
+            // İsteği (bölüm, bağlantı ya da yalnız öne getirme) çalışan örneğe ilet.
+            const QString token = QString::fromUtf8(qgetenv("XDG_ACTIVATION_TOKEN"));
+            QDBusMessage call;
+            if (!startLinks.isEmpty()) {
+                call = QDBusMessage::createMethodCall(NavigationService::serviceName(),
+                    ApplicationService::objectPath(), ApplicationService::interfaceName(),
+                    QStringLiteral("Open"));
+                call << startLinks << token;
+            } else if (!startSection.isEmpty()) {
+                call = QDBusMessage::createMethodCall(NavigationService::serviceName(),
+                    ApplicationService::objectPath(), ApplicationService::interfaceName(),
+                    QStringLiteral("ActivateSection"));
+                call << startSection << token;
+            } else {
+                call = QDBusMessage::createMethodCall(NavigationService::serviceName(),
+                    ApplicationService::objectPath(), ApplicationService::interfaceName(),
+                    QStringLiteral("Activate"));
+            }
+            const QDBusMessage reply = sessionBus.call(call, QDBus::Block, 5000);
             if (reply.type() == QDBusMessage::ReplyMessage) {
                 qInfo() << "Ro-Store is already running; activated the existing window.";
                 return 0;
@@ -444,6 +465,8 @@ int main(int argc, char *argv[])
     );
 
     engine.loadFromModule("RoStore", "Main");
+    if (!startLinks.isEmpty())
+        linkRouter.open(startLinks);
     // Bildirimden ya da ikinci çağrıdan gelen "--section updates" gibi istekler.
     if (!startSection.isEmpty())
         QTimer::singleShot(0, &notifier, [&notifier, startSection] {

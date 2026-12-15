@@ -3,6 +3,7 @@
 #include "NavigationRules.h"
 
 #include <QDBusConnection>
+#include <QDebug>
 #include <QPointer>
 #include <QTimer>
 
@@ -21,8 +22,9 @@ struct NavigationService::Request
     QString kind;
     QString packageId;
     QString repositoryId;
-    QDBusMessage message;
+    QDBusMessage message;   // uygulama içi isteklerde boş (yanıt gönderilmez)
     QString connectionName;
+    QString fallbackQuery;
     QTimer *deadline = nullptr;
     Stage stage = Stage::Lookup;
 };
@@ -63,6 +65,20 @@ QString ApplicationService::interfaceName()
     return QStringLiteral("org.projectro.RoStore.Application1");
 }
 
+void ApplicationService::ActivateSection(const QString &section, const QString &activationToken)
+{
+    if (!activationToken.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
+    emit sectionRequested(section);
+}
+
+void ApplicationService::Open(const QStringList &uris, const QString &activationToken)
+{
+    if (!activationToken.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
+    emit openRequested(uris);
+}
+
 NavigationService::NavigationService(QObject *parent)
     : QObject(parent)
 {
@@ -70,6 +86,7 @@ NavigationService::NavigationService(QObject *parent)
 
 NavigationService::~NavigationService()
 {
+    m_shuttingDown = true;
     const auto ids = m_requests.keys();
     for (int id : ids)
         finish(id, TemporarilyUnavailable, QStringLiteral("Ro-Store is shutting down"));
@@ -144,20 +161,50 @@ void NavigationService::begin(const QString &kind, const QString &packageId,
     }
 
     setDelayedReply(true);
+    const int id = enqueue(kind, packageId, repositoryId);
+    const auto request = m_requests.value(id);
+    request->message = message();
+    request->connectionName = connection().name();
+    start(id);
+}
+
+void NavigationService::openLocal(const QString &kind, const QString &packageId,
+                                  const QString &fallbackQuery)
+{
+    const QString query = NavigationRules::validPackageId(fallbackQuery) ? fallbackQuery : QString();
+    if (!NavigationRules::validPackageId(packageId) || m_requests.size() >= MaxPendingRequests) {
+        if (!query.isEmpty() && m_requests.size() < MaxPendingRequests)
+            start(enqueue(QStringLiteral("search"), query, QString()));
+        return;
+    }
+    const int id = enqueue(kind, packageId, QString());
+    m_requests.value(id)->fallbackQuery = query;
+    start(id);
+}
+
+int NavigationService::enqueue(const QString &kind, const QString &packageId,
+                               const QString &repositoryId)
+{
     auto request = std::make_shared<Request>();
     request->id = m_nextRequestId++;
     request->kind = kind;
     request->packageId = packageId;
     request->repositoryId = repositoryId;
-    request->message = message();
-    request->connectionName = connection().name();
+    m_requests.insert(request->id, request);
+    return request->id;
+}
+
+void NavigationService::start(int id)
+{
+    const auto request = m_requests.value(id);
+    const QString kind = request->kind;
+    const QString packageId = request->packageId;
+    const QString repositoryId = request->repositoryId;
     request->deadline = new QTimer(this);
     request->deadline->setSingleShot(true);
-    const int id = request->id;
     connect(request->deadline, &QTimer::timeout, this, [this, id]() {
         finish(id, TemporarilyUnavailable, QStringLiteral("navigation timed out"));
     });
-    m_requests.insert(id, request);
     request->deadline->start(m_requestTimeoutMs);
 
     // Arama yalnız depo ipucu verildiğinde paket sorgusu gerektirir: ipucu sessizce
@@ -240,6 +287,15 @@ void NavigationService::finish(int requestId, const QString &errorSuffix, const 
     if (request->deadline) {
         request->deadline->stop();
         request->deadline->deleteLater();
+    }
+    if (request->message.type() == QDBusMessage::InvalidMessage) {
+        // Uygulama içi istek: yanıt yok. Paket bulunamadıysa aramaya düşülür.
+        if (!errorSuffix.isEmpty() && !request->fallbackQuery.isEmpty() && !m_shuttingDown
+            && request->kind != QStringLiteral("search"))
+            start(enqueue(QStringLiteral("search"), request->fallbackQuery, QString()));
+        else if (!errorSuffix.isEmpty())
+            qWarning() << "Ro-Store navigation failed:" << request->packageId << detail;
+        return;
     }
     QDBusConnection connection(request->connectionName);
     const QDBusMessage reply = errorSuffix.isEmpty()

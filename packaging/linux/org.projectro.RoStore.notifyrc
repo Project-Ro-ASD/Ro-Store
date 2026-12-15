@@ -22,3 +22,18 @@ Action=Popup
 Name=Tepside çalışıyor
 Comment=Pencere kapatıldığında Ro-Store'un tepside kaldığını bildirir
 Action=Popup
+
+[Event/yenidenBaslatmaGerekli]
+Name=Yeniden başlatma gerekiyor
+Comment=Hazırlanan güncellemeler bilgisayar yeniden başlatıldığında kurulacak
+Action=Popup
+
+[Event/cevrimdisiTamamlandi]
+Name=Güncellemeler kuruldu
+Comment=Yeniden başlatmada uygulanan güncellemeler başarıyla bitti
+Action=Popup
+
+[Event/cevrimdisiBasarisiz]
+Name=Güncellemeler kurulamadı
+Comment=Yeniden başlatmada uygulanan güncellemeler hata verdi
+Action=Popup

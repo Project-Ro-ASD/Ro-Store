@@ -15,4 +15,7 @@ void readStatus(QObject *owner,
 bool hasPrepared(bool pending, const QVariantMap &state);
 // Offline.clean_with_options; callback(error) with an empty error on success.
 void clean(QObject *owner, std::function<void(const QString &)> callback);
+// Hazırlanmış işlemi bir sonraki açılışa zamanlar (/system-update bağı): Plasma menüsünden
+// yapılan sıradan yeniden başlatmada da uygulanır. Hata yoksa boş dize.
+void scheduleForNextBoot(QObject *owner, std::function<void(const QString &)> callback);
 }

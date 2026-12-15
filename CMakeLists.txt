@@ -88,6 +88,12 @@ qt_add_executable(ro-store
     src/navigation/NavigationService.cpp
     src/navigation/PackageLookup.h
     src/navigation/PackageLookup.cpp
+    src/navigation/LinkRouter.h
+    src/navigation/LinkRouter.cpp
+    src/OfflineOutcome.h
+    src/OfflineOutcome.cpp
+    src/UpdateWatcher.h
+    src/UpdateWatcher.cpp
 )
 
 qt_add_executable(ro-store-repo-helper
@@ -241,6 +247,12 @@ install(
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/org.projectro.RoStore.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+
+# Sistem Ayarları > Sistem Yönetimi > Yazılım Güncelleme (Discover'ın kcm_updates sayfası yerine).
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemsettings/org.projectro.RoStore.updates.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/plasma/systemsettings/externalmodules
 )
 
 # Günlük güncelleme denetimi (systemd kullanıcı zamanlayıcısı); preset ile varsayılan açık.

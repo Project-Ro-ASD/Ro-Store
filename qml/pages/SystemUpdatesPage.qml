@@ -198,7 +198,8 @@ Item {
                   " indirme. " +
                   "Paket kaldırmaları dahil bütün DNF5 planını incelemiş olmalısın. " +
                   "İndirilen paketler çevrimdışı uygulama için hazırlanacak. " +
-                  "Şimdi RPM KURULMAZ ve bilgisayar YENİDEN BAŞLATILMAZ. " +
+                  "Şimdi RPM KURULMAZ ve bilgisayar YENİDEN BAŞLATILMAZ; güncellemeler " +
+                  "bilgisayar bir sonraki kez yeniden başlatıldığında kurulur. " +
                   "İndirme miktarı Ro-Store'un bağımsız RPM önbelleğinden düşülmemiştir. " +
                   "Hazırlamayı onaylıyor musun?"
         }
@@ -1048,10 +1049,27 @@ Item {
                                 color: page.secondaryText
                                 font: Kirigami.Theme.smallFont
                                 text: !page.flatpak || !page.flatpak.available ? ""
+                                      : page.flatpak.updatingAll || page.flatpak.busy || page.flatpak.verifying
+                                        ? (page.flatpak.operationName + " · " + page.flatpak.operationStage)
+                                      : page.flatpak.outcomeUnknown
+                                        ? "Önceki Flatpak işleminin sonucu doğrulanmadı. Flatpak sayfasından denetleyin."
                                       : page.flatpak.updates.length === 0
                                         ? "Kurulu Flatpak uygulamaları için bekleyen güncelleme bildirilmedi."
-                                        : "Flatpak güncellemeleri bu sürümde yalnız gösterilir; uygulama içinden uygulanmaz."
+                                        : "Uygulamalar ve gerektirdikleri çalışma ortamları birlikte güncellenir; "
+                                          + "sistem kapsamındakiler için yönetici onayı istenebilir."
                             }
+                        }
+                        // Discover'ın yerine: tüm kapsamlarda uygulama + runtime güncellemesi,
+                        // ardından kullanılmayan runtime temizliği (FlatpakManager.updateAll).
+                        ThemedActionButton {
+                            visible: !!page.flatpak && page.flatpak.available
+                                     && page.flatpak.updates.length > 0
+                            text: page.flatpak && page.flatpak.updatingAll ? "Güncelleniyor…" : "Tümünü güncelle"
+                            accented: true
+                            enabled: !!page.flatpak && !page.flatpak.busy && !page.flatpak.loading
+                                     && !page.flatpak.verifying && !page.flatpak.outcomeUnknown
+                                     && !page.flatpak.updatingAll
+                            onClicked: page.flatpak.updateAll()
                         }
                     }
                 }
@@ -1077,6 +1095,11 @@ Item {
                             }
                             Label {
                                 text: (fpRow.modelData.version || "") + (fpRow.modelData.origin ? " · " + fpRow.modelData.origin : "")
+                                font: Kirigami.Theme.smallFont
+                                color: page.secondaryText
+                            }
+                            Label {
+                                text: fpRow.modelData.scope === "system" ? "sistem" : "kullanıcı"
                                 font: Kirigami.Theme.smallFont
                                 color: page.secondaryText
                             }

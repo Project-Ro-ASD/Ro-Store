@@ -45,6 +45,11 @@ public:
     bool uiReady() const;
     void setUiReady(bool ready);
 
+    // Uygulama içinden (appstream:// bağlantısı gibi) D-Bus'sız gezinme. Paket önce aynı
+    // salt okunur sorguyla doğrulanır; bulunamazsa ve fallbackQuery verildiyse arama açılır.
+    void openLocal(const QString &kind, const QString &packageId,
+                   const QString &fallbackQuery = QString());
+
     // QML, navigationRequested ile gelen isteği gerçekleştirince sonucu bildirir.
     Q_INVOKABLE void complete(int requestId, bool opened, const QString &detail = QString());
 
@@ -63,6 +68,8 @@ private:
     struct Request;
 
     void begin(const QString &kind, const QString &packageId, const QString &repositoryId);
+    int enqueue(const QString &kind, const QString &packageId, const QString &repositoryId);
+    void start(int requestId);
     void onLookupFinished(int requestId, const PackageLookupResult &result);
     void dispatch(int requestId);
     void finish(int requestId, const QString &errorSuffix, const QString &detail);
@@ -72,10 +79,13 @@ private:
     int m_nextRequestId = 1;
     int m_requestTimeoutMs = 20000;
     bool m_uiReady = false;
+    bool m_shuttingDown = false;
 };
 
 // org.projectro.RoStore.Application1 — tek örnek için: ikinci kez başlatılan Ro-Store
-// çalışan pencereyi öne getirip çıkar.
+// (bildirim, Sistem Ayarları girişi, appstream:// bağlantısı, dosya açma) isteğini
+// çalışan örneğe iletip çıkar. activationToken: Wayland'de pencereyi öne getirmek için
+// ikinci sürecin aldığı XDG_ACTIVATION_TOKEN (boş olabilir).
 class ApplicationService : public QObject
 {
     Q_OBJECT
@@ -89,7 +99,11 @@ public:
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Activate() { emit activateRequested(); }
+    Q_SCRIPTABLE void ActivateSection(const QString &section, const QString &activationToken);
+    Q_SCRIPTABLE void Open(const QStringList &uris, const QString &activationToken);
 
 signals:
     void activateRequested();
+    void sectionRequested(const QString &section);
+    void openRequested(const QStringList &uris);
 };

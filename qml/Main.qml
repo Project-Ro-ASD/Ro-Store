@@ -514,6 +514,210 @@ ApplicationWindow {
         }
     }
 
+    // Discover'ın yerine: dışarıdan gelen bağlantı ve dosyalar (LinkRouter).
+    // appstream:// → uygulama sayfası (katalog → kurulu Flatpak → doğrulanmış RPM → arama).
+    // .rpm / .flatpakref / .flatpakrepo → önce bilgi, sonra kullanıcı onayı; kendiliğinden kurulmaz.
+    function openComponentLink(componentId, packageNames, flatpakId, query, resolved) {
+        root.bringToFront()
+        if (previewDrawer.opened)
+            previewDrawer.close()
+        // Katalog henüz yüklenmediyse (soğuk başlangıç) en çok 20 sn bekle.
+        if (unifiedCatalog.totalCount === 0 && root.linkWaits < 20) {
+            root.linkWaits++
+            linkRetry.args = [componentId, packageNames, flatpakId, query, resolved]
+            linkRetry.restart()
+            return
+        }
+        root.linkWaits = 0
+        const bare = componentId.endsWith(".desktop") ? componentId.slice(0, -8) : componentId
+        const hits = unifiedCatalog.totalCount > 0
+            ? unifiedCatalog.byIds([componentId, bare, bare + ".desktop"].concat(flatpakId ? [flatpakId] : []))
+            : []
+        root.currentSection = "explore"
+        if (hits.length > 0) {
+            root.openUnifiedDetail(hits[0], "", false, "Keşfet")
+            return
+        }
+        const fid = flatpakId || bare
+        const rows = flatpakManager.installed || []
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].id === fid) {
+                stackView.push(flatpakDetailPageComponent, {appData: rows[i], homeLabel: "Keşfet"})
+                return
+            }
+        }
+        if (flatpakManager.isCatalogApp("user", "flathub", fid)) {
+            stackView.push(flatpakDetailPageComponent,
+                           {appData: flatpakManager.catalogApp("user", "flathub", fid), homeLabel: "Keşfet"})
+            return
+        }
+        if (!resolved) {
+            ExternalLinks.resolveComponent(componentId)   // AppStream havuzu: RPM adı / Flatpak
+            return
+        }
+        if (packageNames.length > 0) {
+            ExternalLinks.openPackage(packageNames[0], query)
+            return
+        }
+        root.openSearch(query)
+    }
+
+    property int linkWaits: 0
+    Timer {
+        id: linkRetry
+        property var args: []
+        interval: 1000
+        onTriggered: root.openComponentLink(args[0], args[1], args[2], args[3], args[4])
+    }
+
+    Connections {
+        target: ExternalLinks
+        function onComponentRequested(componentId, packageNames, flatpakId, query, resolved) {
+            root.openComponentLink(componentId, packageNames, flatpakId, query, resolved)
+        }
+        function onRpmFileRequested(path) {
+            root.bringToFront()
+            externalConfirm.show("rpm", {path: path, loading: true})
+            ExternalLinks.inspectRpm(path)
+        }
+        function onRpmInspected(info) {
+            if (externalConfirm.mode === "rpm" && externalConfirm.info.path === info.path)
+                externalConfirm.info = info
+        }
+        function onFlatpakRefRequested(source) {
+            root.bringToFront()
+            externalConfirm.show("ref", {source: source, loading: true})
+            flatpakManager.inspectDescriptor(source)
+        }
+        function onFlatpakRepoRequested(path) {
+            root.bringToFront()
+            externalConfirm.show("repo", {source: path, loading: true})
+            flatpakManager.inspectDescriptor(path)
+        }
+        function onUnsupportedRequested(uri) {
+            root.bringToFront()
+            root.qaBlockedMessage = "Bu bağlantı ya da dosya açılamadı: " + uri
+        }
+    }
+
+    Connections {
+        target: flatpakManager
+        function onDescriptorInspected(info) {
+            if ((externalConfirm.mode === "ref" || externalConfirm.mode === "repo")
+                    && externalConfirm.info.source === info.source)
+                externalConfirm.info = info
+        }
+    }
+
+    Dialog {
+        id: externalConfirm
+        property string mode: ""        // "rpm" | "ref" | "repo"
+        property var info: ({})
+        readonly property bool loading: !!info.loading
+        readonly property bool ok: !loading && !!info.ok
+        function show(kind, data) {
+            mode = kind
+            info = data
+            open()
+        }
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: Dialog.NoButton
+        width: Math.min(480, root.width - 32)
+        title: mode === "rpm" ? "Yerel paketi kur"
+             : mode === "ref" ? "Flatpak uygulamasını kur"
+             : "Flatpak deposu ekle"
+        onClosed: { mode = ""; info = ({}) }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: RoTokens.spaceMd
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: externalConfirm.loading
+                text: "Dosya okunuyor…"
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.weight: Font.DemiBold
+                visible: externalConfirm.ok
+                text: externalConfirm.mode === "rpm"
+                      ? (externalConfirm.info.name || "") + " " + (externalConfirm.info.version || "")
+                      : (externalConfirm.info.title || externalConfirm.info.name || "")
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: externalConfirm.ok
+                opacity: 0.75
+                text: externalConfirm.mode === "rpm"
+                      ? (externalConfirm.info.summary || "")
+                      : externalConfirm.mode === "ref"
+                        ? (externalConfirm.info.name || "") + " · " + (externalConfirm.info.url || "")
+                        : (externalConfirm.info.url || "")
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                type: !externalConfirm.loading && !externalConfirm.info.ok
+                      ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
+                text: {
+                    const i = externalConfirm.info
+                    if (externalConfirm.loading) return ""
+                    if (!i.ok) return i.error || "Dosya açılamadı."
+                    if (externalConfirm.mode === "rpm") {
+                        if (i.signature === "missing-key")
+                            return "Paket, sistemde anahtarı olmayan bir imzayla imzalanmış. Kaynağına güveniyorsanız kurun."
+                        if (i.signature === "unsigned")
+                            return "Paket imzasız. Yalnız güvendiğiniz kaynaklardan gelen paketleri kurun."
+                        return ""
+                    }
+                    if (!i.isFlathub)
+                        return externalConfirm.mode === "ref"
+                            ? "Bu uygulama Flathub dışından geliyor; kurulumla birlikte kaynağı da Flatpak depoları arasına eklenir."
+                            : "Flathub dışında bir depo. Yalnız güvendiğiniz depoları ekleyin."
+                    return ""
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: RoTokens.spaceMd
+                ThemedActionButton {
+                    text: "Vazgeç"
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: Kirigami.Units.gridUnit * 2.4
+                    onClicked: externalConfirm.close()
+                }
+                ThemedActionButton {
+                    text: externalConfirm.mode === "repo" ? "Depoyu ekle" : "Kur"
+                    accented: true
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: Kirigami.Units.gridUnit * 2.4
+                    enabled: externalConfirm.ok
+                             && (externalConfirm.mode === "rpm"
+                                 ? !transactionManager.outcomeUncertain
+                                 : !flatpakManager.busy && !flatpakManager.loading
+                                   && !flatpakManager.outcomeUnknown)
+                    onClicked: {
+                        const kind = externalConfirm.mode
+                        const path = externalConfirm.info.path
+                        externalConfirm.close()
+                        if (kind === "rpm") {
+                            transactionManager.enqueueInstall(path, "")
+                            root.openActiveDownload()
+                        } else {
+                            flatpakManager.applyInspected()
+                            stackView.push(flatpakPageComponent)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // The system tray keeps the QML engine and transaction manager alive.
     // If KDE provides no tray, do not allow closing during a package operation.
     onClosing: function(close) {
@@ -1414,5 +1618,6 @@ ApplicationWindow {
 
         // Soğuk başlangıçta bekletilen dış gezinme istekleri artık işlenebilir.
         ExternalNavigation.uiReady = true
+        ExternalLinks.uiReady = true
     }
 }

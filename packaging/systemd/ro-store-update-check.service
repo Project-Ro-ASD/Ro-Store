@@ -2,11 +2,14 @@
 Description=Ro-Store güncelleme denetimi
 Documentation=https://github.com/Project-Ro-ASD/Ro-Store
 After=graphical-session.target
+# Oturum kapanınca tepsi simgesiyle birlikte durur.
+PartOf=graphical-session.target
 
 [Service]
 Type=exec
 ExecStart=/usr/bin/ro-store --check-updates
-# Yalnız okuma sorgusu (dnf5 repoquery); paket değiştirmez.
+# Yalnız okuma sorguları (dnf5 repoquery, flatpak remote-ls, journalctl); paket değiştirmez.
+# Güncelleme ya da yeniden başlatma bekliyorsa tepside kalır ve birkaç saatte bir yeniden denetler.
 Nice=10
 IOSchedulingClass=idle
 TimeoutStopSec=10

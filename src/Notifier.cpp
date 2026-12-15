@@ -2,6 +2,8 @@
 
 #include <KNotification>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDate>
 #include <QGuiApplication>
 #include <QSettings>
@@ -16,8 +18,15 @@ QSettings notificationState()
                      QStringLiteral("ro-store"), QStringLiteral("notifications"));
 }
 
-QString finishedTitle(const QString &name, int operation)
+// Yerel .rpm kurulumunda işlem adı dosya yoludur; bildirimde yalnız dosya adı görünür.
+QString displayName(const QString &name)
 {
+    return name.contains(QLatin1Char('/')) ? name.section(QLatin1Char('/'), -1) : name;
+}
+
+QString finishedTitle(const QString &rawName, int operation)
+{
+    const QString name = displayName(rawName);
     switch (operation) {
     case 1: return QStringLiteral("%1 kaldırıldı").arg(name);
     case 2: return QStringLiteral("%1 güncellendi").arg(name);
@@ -25,8 +34,9 @@ QString finishedTitle(const QString &name, int operation)
     }
 }
 
-QString failedTitle(const QString &name, int operation)
+QString failedTitle(const QString &rawName, int operation)
 {
+    const QString name = displayName(rawName);
     switch (operation) {
     case 1: return QStringLiteral("%1 kaldırılamadı").arg(name);
     case 2: return QStringLiteral("%1 güncellenemedi").arg(name);
@@ -113,13 +123,6 @@ void Notifier::transactionFailed(const QString &packageName, int operation,
     n->sendEvent();
 }
 
-void Notifier::Activate(const QString &section, const QString &activationToken)
-{
-    if (!activationToken.isEmpty())
-        qputenv("XDG_ACTIVATION_TOKEN", activationToken.toUtf8());
-    emit activateRequested(section);
-}
-
 bool Notifier::updatesAvailable(int count)
 {
     if (count <= 0) {
@@ -151,4 +154,45 @@ bool Notifier::updatesAvailable(int count)
     m_updates->setText(QStringLiteral("Kurmak için Ro-Store'u açın."));
     m_updates->sendEvent();
     return true;
+}
+
+void Notifier::offlineUpdateFinished(bool success)
+{
+    KNotification *n = create(success ? QStringLiteral("cevrimdisiTamamlandi")
+                                      : QStringLiteral("cevrimdisiBasarisiz"), !success);
+    n->setTitle(success ? QStringLiteral("Güncellemeler kuruldu")
+                        : QStringLiteral("Güncellemeler kurulamadı"));
+    n->setText(success ? QString()
+                       : QStringLiteral("Sistem değiştirilmedi. Ayrıntılar Ro-Store'da."));
+    n->setUrgency(success ? KNotification::LowUrgency : KNotification::NormalUrgency);
+    addOpenAction(n, QStringLiteral("Ayrıntılar"), QStringLiteral("updates"));
+    n->sendEvent();
+}
+
+void Notifier::restartPending()
+{
+    QSettings state = notificationState();
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    if (m_restart || state.value(QStringLiteral("restartDate")).toString() == today)
+        return;
+    state.setValue(QStringLiteral("restartDate"), today);
+    m_restart = create(QStringLiteral("yenidenBaslatmaGerekli"), true);
+    m_restart->setTitle(QStringLiteral("Güncellemeler yeniden başlatmayı bekliyor"));
+    m_restart->setText(QStringLiteral("Bilgisayar yeniden başlatıldığında kurulacak."));
+    m_restart->setUrgency(KNotification::HighUrgency);
+    addOpenAction(m_restart, QStringLiteral("Ayrıntılar"), QStringLiteral("updates"));
+    KNotificationAction *reboot = m_restart->addAction(QStringLiteral("Yeniden başlat"));
+    connect(reboot, &KNotificationAction::activated, this, &Notifier::requestReboot);
+    m_restart->sendEvent();
+}
+
+void Notifier::requestReboot()
+{
+    // Plasma'nın kendi onay penceresi (kaydedilmemiş işler için uyarır); doğrudan yeniden başlatmaz.
+    QDBusConnection::sessionBus().call(
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.LogoutPrompt"),
+                                       QStringLiteral("/LogoutPrompt"),
+                                       QStringLiteral("org.kde.LogoutPrompt"),
+                                       QStringLiteral("promptReboot")),
+        QDBus::NoBlock);
 }
