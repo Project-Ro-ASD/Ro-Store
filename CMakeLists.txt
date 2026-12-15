@@ -168,6 +168,11 @@ qt_add_qml_module(ro-store
         qml/theme/RoMix.qml
 )
 
+# qmlcachegen yalnız bayt kodu üretsin: C++'a derlenen QML, Qt'nin sürüme bağlı özel
+# API'sine (libQt6Qml.so.6(Qt_6.x_PRIVATE_API)) bağ yaratır ve Fedora Qt'yi yükseltince
+# paket kurulamaz hale gelir. ro-ScreenShot ile aynı çözüm.
+set_target_properties(ro-store PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
+
 qt_add_resources(ro-store "branding"
     PREFIX "/branding"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
