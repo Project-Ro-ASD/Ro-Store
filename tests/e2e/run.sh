@@ -98,6 +98,7 @@ run_suite() {   # run_suite <konteyner> <e2e-online|e2e-offline> <etiket>
     # shellcheck disable=SC2086
     podman exec -u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/tmp/xdg-run \
         -e E2E_RPM -e E2E_BIG_RPM -e E2E_FLATPAK_APP -e E2E_MIN_APPS -e E2E_RO_ASD_CASE \
+        -e QTEST_FUNCTION_TIMEOUT="${QTEST_FUNCTION_TIMEOUT:-3600000}" \
         -w /home/tester "$name" sh -c \
         "mkdir -p /tmp/xdg-run /tmp/e2e-out && chmod 700 /tmp/xdg-run && \
          /build/$bin -o /tmp/e2e-out/$label.xml,junitxml -o -,txt ${E2E_ARGS:-}" \

@@ -159,6 +159,46 @@ void clean(QObject *owner, std::function<void(const QString &)> callback)
         });
     });
 }
+void scheduleForNextBoot(QObject *owner, std::function<void(const QString &)> callback)
+{
+    QDBusInterface manager(QString::fromLatin1(kDnfService),
+        QString::fromLatin1(kDnfRoot), QString::fromLatin1(kSessionManager),
+        QDBusConnection::systemBus());
+    if (!manager.isValid()) {
+        callback(QStringLiteral("DNF5 arka plan hizmetine bağlanılamadı."));
+        return;
+    }
+    // rpmdb çerezi denetlenir (hazırlıktan sonra sistem değiştiyse zamanlanmaz):
+    // sistem deposu yüklenir, uzak depolar yüklenmez.
+    const QVariantMap options{{QStringLiteral("load_available_repos"), false}};
+    auto *open = new QDBusPendingCallWatcher(
+        manager.asyncCall(QStringLiteral("open_session"), options), owner);
+    QObject::connect(open, &QDBusPendingCallWatcher::finished, owner, [open, owner, callback]() {
+        const QDBusPendingReply<QDBusObjectPath> session = *open;
+        open->deleteLater();
+        if (session.isError() || session.value().path().isEmpty()) {
+            callback(QStringLiteral("DNF5 oturumu açılamadı."));
+            return;
+        }
+        const QString path = session.value().path();
+        QDBusInterface offline(QString::fromLatin1(kDnfService), path,
+            QString::fromLatin1(kOfflineInterface), QDBusConnection::systemBus());
+        auto *watcher = new QDBusPendingCallWatcher(
+            offline.asyncCall(QStringLiteral("schedule_for_next_boot"),
+                              QVariantMap{{QStringLiteral("interactive"), true}}), owner);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
+                         [watcher, path, callback]() {
+            const QDBusPendingReply<bool, QString> result = *watcher;
+            watcher->deleteLater();
+            closeOfflineSession(path);
+            if (result.isError() || !result.argumentAt<0>()) {
+                callback(result.isError() ? result.error().message() : result.argumentAt<1>());
+                return;
+            }
+            callback({});
+        });
+    });
+}
 } // namespace RoOffline
 
 SystemOfflineUpgrade::SystemOfflineUpgrade(QObject *parent) : QObject(parent)
@@ -511,6 +551,20 @@ void SystemOfflineUpgrade::verifyOfflineStatus()
         // Keep the safety journal until post-boot recovery review.
         releaseLock();
         emit changed();
+        // Discover'daki gibi: hazırlanan güncelleme bir sonraki (sıradan) yeniden başlatmada
+        // uygulanır. Zamanlanamazsa yalnız "Yeniden başlat ve uygula" düğmesi uygular.
+        RoOffline::scheduleForNextBoot(this, [this](const QString &error) {
+            if (!m_offlineReady)
+                return;
+            if (error.isEmpty()) {
+                m_message = QStringLiteral("Güncellemeler hazır ve bir sonraki yeniden başlatmada kurulacak. "
+                                          "Şimdi yeniden başlatabilir ya da işinizi bitirince bilgisayarı "
+                                          "her zamanki gibi yeniden başlatabilirsiniz.");
+            } else {
+                qWarning() << "SYSTEM OFFLINE SCHEDULE FAILED:" << error;
+            }
+            emit changed();
+        });
     });
 }
 

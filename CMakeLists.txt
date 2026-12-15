@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.2.4
+    VERSION 1.3.0
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -24,6 +24,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Quick Network DBus Widgets)
 find_package(AppStreamQt QUIET)
+find_package(KF6Notifications REQUIRED)
 
 qt_standard_project_setup()
 
@@ -34,6 +35,8 @@ qt_add_executable(ro-store
     src/main.cpp
     src/TrayController.h
     src/TrayController.cpp
+    src/Notifier.h
+    src/Notifier.cpp
     src/CatalogModel.h
     src/CatalogModel.cpp
     src/FedoraPackageModel.h
@@ -85,6 +88,14 @@ qt_add_executable(ro-store
     src/navigation/NavigationService.cpp
     src/navigation/PackageLookup.h
     src/navigation/PackageLookup.cpp
+    src/navigation/LinkRouter.h
+    src/navigation/LinkRouter.cpp
+    src/OfflineOutcome.h
+    src/OfflineOutcome.cpp
+    src/UpdateWatcher.h
+    src/UpdateWatcher.cpp
+    src/FirmwareManager.h
+    src/FirmwareManager.cpp
 )
 
 qt_add_executable(ro-store-repo-helper
@@ -165,6 +176,11 @@ qt_add_qml_module(ro-store
         qml/theme/RoMix.qml
 )
 
+# qmlcachegen yalnız bayt kodu üretsin: C++'a derlenen QML, Qt'nin sürüme bağlı özel
+# API'sine (libQt6Qml.so.6(Qt_6.x_PRIVATE_API)) bağ yaratır ve Fedora Qt'yi yükseltince
+# paket kurulamaz hale gelir. ro-ScreenShot ile aynı çözüm.
+set_target_properties(ro-store PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
+
 qt_add_resources(ro-store "branding"
     PREFIX "/branding"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
@@ -178,6 +194,7 @@ target_link_libraries(ro-store
         Qt6::Network
         Qt6::DBus
         Qt6::Widgets
+        KF6::Notifications
 )
 
 # Ağ isteklerinde dürüst istemci kimliği (User-Agent) için.
@@ -234,6 +251,29 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 
+# Sistem Ayarları > Sistem Yönetimi > Yazılım Güncelleme (Discover'ın kcm_updates sayfası yerine).
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemsettings/org.projectro.RoStore.updates.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/plasma/systemsettings/externalmodules
+)
+
+# Günlük güncelleme denetimi (systemd kullanıcı zamanlayıcısı); preset ile varsayılan açık.
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.service
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.timer
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user
+)
+
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/80-ro-store.preset
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user-preset
+)
+
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.notifyrc
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/knotifications6
+)
+
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/ro-store.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
@@ -279,7 +319,7 @@ set(CPACK_RPM_PACKAGE_AUTOPROV ON)
 # Ro-Store package transactions use the DNF5 daemon over D-Bus.
 # The cancellable download worker invokes /usr/bin/dnf5 download.
 # Fedora provides that subcommand directly in dnf5, not dnf5-plugins.
-set(CPACK_RPM_PACKAGE_REQUIRES "dnf5, dnf5-command(download), dnf5daemon-server, dnf5daemon-server-polkit, polkit, kf6-kirigami")
+set(CPACK_RPM_PACKAGE_REQUIRES "dnf5, dnf5-command(download), dnf5daemon-server, dnf5daemon-server-polkit, polkit, kf6-kirigami, kf6-knotifications")
 
 set(CPACK_RPM_FILE_NAME "RPM-DEFAULT")
 
@@ -358,6 +398,23 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-rpm-progress-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-rpm-progress-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME rpm-progress COMMAND ro-store-rpm-progress-test)
+
+    # Discover devri: dış bağlantı (appstream://, .rpm, .flatpakref) ve fwupd JSON ayrıştırma.
+    qt_add_executable(ro-store-links-test
+        tests/links/test_links.cpp
+        src/navigation/LinkRouter.cpp
+        src/navigation/LinkRouter.h
+        src/navigation/NavigationRules.h
+        src/navigation/NavigationService.cpp
+        src/navigation/NavigationService.h
+        src/navigation/PackageLookup.cpp
+        src/navigation/PackageLookup.h
+        src/FirmwareManager.cpp
+        src/FirmwareManager.h
+    )
+    target_include_directories(ro-store-links-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-links-test PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
+    add_test(NAME links COMMAND ro-store-links-test)
 
     # Navigation1: özel bir oturum veriyolunda gerçek D-Bus çağrılarıyla sınanır.
     qt_add_executable(ro-store-navigation-test

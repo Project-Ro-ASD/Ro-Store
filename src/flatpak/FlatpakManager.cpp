@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QSocketNotifier>
 #include <utility>
 
@@ -359,10 +360,17 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
         fail(QaMode::message());
         return false;
     }
-    if (scope != QStringLiteral("user")
-        || (kind != QStringLiteral("install") && kind != QStringLiteral("uninstall")
-            && kind != QStringLiteral("add-flathub"))) {
-        fail(QStringLiteral("Sistem değişiklikleri ve Flatpak güncellemeleri bu sürümde salt okunurdur."));
+    // Kullanıcı kapsamı: tüm işlemler. Sistem kapsamı (Fedora deposu, sistem Flathub):
+    // yalnız kaldırma ve güncelleme; flatpak sistem yardımcısı Polkit ile yetki ister.
+    static const QStringList userKinds = {
+        QStringLiteral("install"), QStringLiteral("uninstall"), QStringLiteral("add-flathub"),
+        QStringLiteral("update"), QStringLiteral("update-all"), QStringLiteral("remove-unused"),
+        QStringLiteral("install-ref"), QStringLiteral("add-remote")};
+    static const QStringList systemKinds = {
+        QStringLiteral("uninstall"), QStringLiteral("update"), QStringLiteral("update-all"),
+        QStringLiteral("remove-unused")};
+    if (!(scope == QStringLiteral("user") ? userKinds : systemKinds).contains(kind)) {
+        fail(QStringLiteral("Bu Flatpak işlemi bu kapsamda desteklenmiyor."));
         return false;
     }
     if (!m_available || !safeScope(scope) || m_busy || m_loading || m_process
@@ -400,7 +408,19 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
     m_pendingScope = scope;
     m_pendingId = id;
     m_pendingBeforeCommit = beforeCommit;
-    m_operationName = kind + QStringLiteral(" · ") + id;
+    const QString where = scope == QStringLiteral("system") ? QStringLiteral("sistem") : QStringLiteral("kullanıcı");
+    if (kind == QStringLiteral("update-all"))
+        m_operationName = QStringLiteral("Flatpak güncellemeleri (%1)").arg(where);
+    else if (kind == QStringLiteral("remove-unused"))
+        m_operationName = QStringLiteral("Kullanılmayan Flatpak bileşenleri (%1)").arg(where);
+    else if (kind == QStringLiteral("add-remote") || kind == QStringLiteral("add-flathub"))
+        m_operationName = QStringLiteral("Depo ekleniyor · ") + id;
+    else if (kind == QStringLiteral("uninstall"))
+        m_operationName = QStringLiteral("Kaldırılıyor · ") + id;
+    else if (kind == QStringLiteral("update"))
+        m_operationName = QStringLiteral("Güncelleniyor · ") + id;
+    else
+        m_operationName = QStringLiteral("Kuruluyor · ") + id;
     m_operationStatus = QStringLiteral("Çalışıyor");
     m_operationStage = QStringLiteral("İşlem başlatıldı");
     m_operationProgress = 0;
@@ -437,37 +457,211 @@ void FlatpakManager::install(const QString &scope, const QString &remote, const 
                    QStringLiteral("--assumeyes"), remote, target});
 }
 void FlatpakManager::uninstall(const QString &scope, const QString &id) {
-    if (scope != QStringLiteral("user")) {
-        fail(QStringLiteral("Sistem kapsamındaki Flatpak uygulamalarını kaldırmak bu sürümde kapalıdır."));
-        return;
-    }
-    bool fromFlathub = false;
-    for (const QVariant &v : m_installed) {
-        const auto row = v.toMap();
-        if (row.value(QStringLiteral("scope")) == QStringLiteral("user")
-            && row.value(QStringLiteral("id")) == id
-            && row.value(QStringLiteral("origin")) == QStringLiteral("flathub")) {
-            fromFlathub = true;
-            break;
-        }
-    }
-    if (!fromFlathub) {
-        fail(QStringLiteral("Yalnızca kullanıcı kapsamındaki Flathub uygulamaları kaldırılabilir."));
-        return;
-    }
+    // Her kapsam ve depodan kurulan uygulamalar kaldırılabilir (Discover'daki gibi);
+    // sistem kapsamında flatpak'in kendi Polkit onayı istenir.
     if (!safeScope(scope) || !safeAppId(id) || !isInstalled(scope, id)) {
         fail(QStringLiteral("Seçilen uygulama bu kapsamda kurulu değil.")); return;
     }
-    startMutation(QStringLiteral("uninstall"), scope, id,
-                  {scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--noninteractive"),
-                   QStringLiteral("--assumeyes"), id});
+    // Sistem kapsamında kaldırma wheel dışındaki kullanıcılar için Polkit parolası ister;
+    // --noninteractive bu soruyu da kapatır. stdin /dev/null olduğundan başka soru takılmaz.
+    QStringList args{scoped(scope), QStringLiteral("uninstall")};
+    if (scope == QStringLiteral("user"))
+        args << QStringLiteral("--noninteractive");
+    args << QStringLiteral("--assumeyes") << id;
+    startMutation(QStringLiteral("uninstall"), scope, id, args);
 }
 void FlatpakManager::update(const QString &scope, const QString &id) {
-    Q_UNUSED(scope)
-    Q_UNUSED(id)
-    // Flatpak app/driver/runtime updates require separate transactional
-    // fault-injection and real update QA. Keep the listing read-only in 0.7.
-    fail(QStringLiteral("Flatpak güncellemeleri bu sürümde salt okunurdur. Tam testler sonraki sürüm yol haritasındadır."));
+    if (!safeScope(scope) || !safeAppId(id) || !isInstalled(scope, id)) {
+        fail(QStringLiteral("Seçilen uygulama bu kapsamda kurulu değil.")); return;
+    }
+    if (!hasUpdate(scope, id)) {
+        fail(QStringLiteral("Bu uygulama için bekleyen güncelleme yok.")); return;
+    }
+    // Uygulamanın gerektirdiği runtime güncellemeleri de aynı işlemde gelir.
+    startMutation(QStringLiteral("update"), scope, id,
+                  {scoped(scope), QStringLiteral("update"), QStringLiteral("--noninteractive"),
+                   QStringLiteral("--assumeyes"), id});
+}
+namespace {
+// Kullanılmayan runtime temizliği. Sistem kapsamında Polkit sorusuna izin verilir
+// (runtime-uninstall wheel dışında parola ister); --noninteractive onu da kapatırdı.
+QStringList unusedArgs(const QString &scope) {
+    QStringList args{scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--unused")};
+    if (scope == QStringLiteral("user"))
+        args << QStringLiteral("--noninteractive");
+    return args << QStringLiteral("--assumeyes");
+}
+} // namespace
+void FlatpakManager::updateAll() {
+    if (m_busy || m_loading || m_outcomeUnknown || !m_followUps.isEmpty()) {
+        fail(QStringLiteral("Önceki Flatpak işlemi sürüyor.")); return;
+    }
+    QList<QPair<QString, QString>> chain;
+    for (const QString &scope : scopes) {
+        bool pending = false;
+        for (const QVariant &v : std::as_const(m_updates))
+            if (v.toMap().value(QStringLiteral("scope")) == scope) { pending = true; break; }
+        if (!pending) continue;
+        chain.append({QStringLiteral("update-all"), scope});
+        chain.append({QStringLiteral("remove-unused"), scope});
+    }
+    if (chain.isEmpty()) {
+        fail(QStringLiteral("Bekleyen Flatpak güncellemesi yok.")); return;
+    }
+    m_followUps = chain;
+    m_updateAllRunning = true;
+    startNextFollowUp();
+}
+void FlatpakManager::removeUnused(const QString &scope) {
+    if (!safeScope(scope)) { fail(QStringLiteral("Geçersiz kapsam.")); return; }
+    startMutation(QStringLiteral("remove-unused"), scope, QStringLiteral("unused.runtimes"),
+                  unusedArgs(scope));
+}
+void FlatpakManager::startNextFollowUp() {
+    if (m_followUps.isEmpty()) return;
+    const auto [kind, scope] = m_followUps.takeFirst();
+    bool started = false;
+    if (kind == QStringLiteral("update-all"))
+        started = startMutation(kind, scope, QStringLiteral("all.updates"),
+                                {scoped(scope), QStringLiteral("update"),
+                                 QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")});
+    else
+        started = startMutation(kind, scope, QStringLiteral("unused.runtimes"),
+                                unusedArgs(scope));
+    if (!started) {
+        m_followUps.clear();
+        m_updateAllRunning = false;
+    }
+    emit changed();
+}
+namespace {
+// .flatpakref / .flatpakrepo anahtar dosyası: [Flatpak Ref] / [Flatpak Repo] grubu.
+QVariantMap parseDescriptor(const QByteArray &data, QString *group)
+{
+    QVariantMap out;
+    QString current;
+    for (const QString &raw : QString::fromUtf8(data).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            current = line.mid(1, line.size() - 2);
+            if (group && group->isEmpty())
+                *group = current;
+            continue;
+        }
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0 || (current != QStringLiteral("Flatpak Ref") && current != QStringLiteral("Flatpak Repo")))
+            continue;
+        out.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+    }
+    return out;
+}
+} // namespace
+void FlatpakManager::inspectDescriptor(const QString &source) {
+    m_inspected.clear();
+    const QUrl url(source);
+    if (url.scheme() == QStringLiteral("https")) {
+        QNetworkRequest request(url);
+        request.setTransferTimeout(20000);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::NoLessSafeRedirectPolicy);
+        QNetworkReply *reply = m_descriptorNetwork.get(request);
+        connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64) {
+            if (received > 256 * 1024) reply->abort();
+        });
+        connect(reply, &QNetworkReply::finished, this, [this, reply, source]() {
+            reply->deleteLater();
+            const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+            finishInspection(source, data, reply->error() == QNetworkReply::NoError
+                                 ? QString() : QStringLiteral("Dosya indirilemedi: ") + reply->errorString());
+        });
+        return;
+    }
+    QFile file(source);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 256 * 1024) {
+        finishInspection(source, {}, QStringLiteral("Dosya okunamadı."));
+        return;
+    }
+    finishInspection(source, file.readAll(), QString());
+}
+void FlatpakManager::finishInspection(const QString &source, const QByteArray &data, const QString &error) {
+    QVariantMap info{{QStringLiteral("ok"), false}, {QStringLiteral("source"), source}};
+    QString group;
+    const QVariantMap keys = error.isEmpty() ? parseDescriptor(data, &group) : QVariantMap();
+    const bool ref = group == QStringLiteral("Flatpak Ref");
+    info.insert(QStringLiteral("kind"), ref ? QStringLiteral("ref") : QStringLiteral("repo"));
+    const QUrl repoUrl(keys.value(QStringLiteral("Url")).toString());
+    info.insert(QStringLiteral("title"), keys.value(QStringLiteral("Title")));
+    info.insert(QStringLiteral("url"), repoUrl.toString());
+    info.insert(QStringLiteral("homepage"), keys.value(QStringLiteral("Homepage")));
+    info.insert(QStringLiteral("branch"), keys.value(QStringLiteral("Branch")));
+    info.insert(QStringLiteral("isFlathub"), repoUrl.host() == QStringLiteral("dl.flathub.org"));
+    const bool runtime = keys.value(QStringLiteral("IsRuntime")).toString().compare(
+                             QStringLiteral("true"), Qt::CaseInsensitive) == 0;
+    QString name;
+    if (ref) {
+        name = keys.value(QStringLiteral("Name")).toString();
+    } else {
+        // Depo adı dosya adından: "fedora.flatpakrepo" → "fedora".
+        QString base = QFileInfo(QUrl(source).isLocalFile() ? QUrl(source).toLocalFile() : source)
+                           .completeBaseName().toLower();
+        base.replace(QRegularExpression(QStringLiteral("[^a-z0-9_.-]")), QStringLiteral("-"));
+        name = base;
+    }
+    info.insert(QStringLiteral("name"), name);
+    QString problem = error;
+    if (problem.isEmpty() && group.isEmpty())
+        problem = QStringLiteral("Geçerli bir Flatpak dosyası değil.");
+    else if (problem.isEmpty() && (repoUrl.scheme() != QStringLiteral("https") || repoUrl.host().isEmpty()))
+        problem = QStringLiteral("Dosyadaki depo adresi güvenli (https) değil.");
+    else if (problem.isEmpty() && ref && runtime)
+        problem = QStringLiteral("Yalnız uygulama içeren .flatpakref dosyaları desteklenir.");
+    else if (problem.isEmpty() && ref && !safeAppId(name))
+        problem = QStringLiteral("Dosyadaki uygulama kimliği geçersiz.");
+    else if (problem.isEmpty() && !ref && !safeRemote(name))
+        problem = QStringLiteral("Depo adı geçersiz.");
+    else if (problem.isEmpty() && !ref && hasRemote(QStringLiteral("user"), name))
+        problem = QStringLiteral("Bu adla bir Flatpak deposu zaten var.");
+    else if (problem.isEmpty() && ref && isInstalled(QStringLiteral("user"), name))
+        problem = QStringLiteral("Uygulama zaten kurulu.");
+    if (problem.isEmpty()) {
+        // Onaylanan içerik kurulan içerikle aynı olsun: indirileni yerel kopyadan kur.
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                            + QStringLiteral("/flatpak-descriptors");
+        const QString path = dir + QLatin1Char('/') + name + (ref ? QStringLiteral(".flatpakref")
+                                                                  : QStringLiteral(".flatpakrepo"));
+        QSaveFile copy(path);
+        if (!QDir().mkpath(dir) || !copy.open(QIODevice::WriteOnly)
+            || copy.write(data) != data.size() || !copy.commit())
+            problem = QStringLiteral("Dosya kopyalanamadı.");
+        else
+            info.insert(QStringLiteral("localPath"), path);
+    }
+    info.insert(QStringLiteral("error"), problem);
+    info.insert(QStringLiteral("ok"), problem.isEmpty());
+    qInfo() << "FLATPAK DESCRIPTOR:" << source << (problem.isEmpty() ? QStringLiteral("ok") : problem);
+    if (problem.isEmpty())
+        m_inspected = info;
+    emit descriptorInspected(info);
+}
+void FlatpakManager::applyInspected() {
+    const QVariantMap info = std::exchange(m_inspected, {});
+    if (!info.value(QStringLiteral("ok")).toBool()) {
+        fail(QStringLiteral("Onaylanmış bir Flatpak dosyası yok.")); return;
+    }
+    const QString name = info.value(QStringLiteral("name")).toString();
+    const QString path = info.value(QStringLiteral("localPath")).toString();
+    if (info.value(QStringLiteral("kind")) == QStringLiteral("ref")) {
+        startMutation(QStringLiteral("install-ref"), QStringLiteral("user"), name,
+                      {QStringLiteral("--user"), QStringLiteral("install"), QStringLiteral("--noninteractive"),
+                       QStringLiteral("--assumeyes"), QStringLiteral("--from"), path});
+    } else {
+        // remote-add --noninteractive kabul etmez; imza doğrulaması asla kapatılmaz.
+        startMutation(QStringLiteral("add-remote"), QStringLiteral("user"), name,
+                      {QStringLiteral("--user"), QStringLiteral("remote-add"), QStringLiteral("--if-not-exists"),
+                       QStringLiteral("--from"), name, path});
+    }
 }
 void FlatpakManager::addFlathubUser() {
     if (hasRemote(QStringLiteral("user"), QStringLiteral("flathub"))) {
@@ -482,19 +676,8 @@ void FlatpakManager::addFlathubUser() {
                    QStringLiteral("flathub"), QStringLiteral("https://dl.flathub.org/repo/flathub.flatpakrepo")});
 }
 void FlatpakManager::launch(const QString &scope, const QString &id) {
-    // Only Flathub applications under the active user were exercised in QA.
-    if (scope != QStringLiteral("user") || !safeAppId(id) || m_busy || m_loading || m_outcomeUnknown) return;
-    bool fromFlathub = false;
-    for (const QVariant &v : m_installed) {
-        const auto row = v.toMap();
-        if (row.value(QStringLiteral("scope")) == QStringLiteral("user")
-            && row.value(QStringLiteral("id")) == id
-            && row.value(QStringLiteral("origin")) == QStringLiteral("flathub")) {
-            fromFlathub = true;
-            break;
-        }
-    }
-    if (!fromFlathub) return;
+    if (!safeScope(scope) || !safeAppId(id) || m_busy || m_loading || m_outcomeUnknown
+        || !isInstalled(scope, id)) return;
     // Launch is user-initiated, detached, and does not run through a shell.
     const bool ok = QProcess::startDetached(m_program,
                                 {scoped(scope), QStringLiteral("run"), id});
@@ -530,7 +713,9 @@ void FlatpakManager::runTask(const Task &task) {
     m_stepWeights.clear();
     m_abortReason.clear();
     process->setStandardInputFile(QProcess::nullDevice());
-    if (task.mutation && task.kind == QStringLiteral("install")
+    static const QStringList progressKinds = {QStringLiteral("install"), QStringLiteral("install-ref"),
+                                              QStringLiteral("update"), QStringLiteral("update-all")};
+    if (task.mutation && progressKinds.contains(task.kind)
         && openPtyPair(m_ptyMaster, ptySlave)) {
         arguments.removeAll(QStringLiteral("--noninteractive"));
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -695,9 +880,11 @@ void FlatpakManager::updateInstallProgress()
     const int value = qMin(99, static_cast<int>(overall));
     m_progressAvailable = true;
     if (value > m_operationProgress) m_operationProgress = value;
+    const QString verb = m_pendingKind.startsWith(QStringLiteral("update"))
+        ? QStringLiteral("Güncelleniyor") : QStringLiteral("Kuruluyor");
     m_operationStage = total > 1
-        ? QStringLiteral("Kuruluyor %1/%2 · %3%").arg(index).arg(total).arg(percent)
-        : QStringLiteral("Kuruluyor · %1%").arg(percent);
+        ? QStringLiteral("%1 %2/%3 · %4%").arg(verb).arg(index).arg(total).arg(percent)
+        : QStringLiteral("%1 · %2%").arg(verb).arg(percent);
 }
 void FlatpakManager::consumeOutput(QProcess *process) {
     if (!process || process != m_process) return;
@@ -784,6 +971,8 @@ void FlatpakManager::finishTask(QProcess *process, int code, QProcess::ExitStatu
             m_operationStage = m_abortReason;
         }
         m_outcomeUnknown = true;
+        if (!successful)
+            m_followUps.clear();
         releaseLock();
         emit changed();
         refresh();
@@ -855,6 +1044,10 @@ void FlatpakManager::completeReads() {
             m_operationStatus = QStringLiteral("Doğrulanamadı");
             appendOperationLog(QStringLiteral("Hedef durum doğrulanamadı; güvenlik kilidi korunuyor."));
         }
+        if (m_outcomeUnknown)
+            m_followUps.clear();   // zincir yalnız doğrulanmış adımdan sonra sürer
+        else if (!m_followUps.isEmpty())
+            QTimer::singleShot(0, this, &FlatpakManager::startNextFollowUp);
     }
     if (m_outcomeUnknown) {
         m_recoveryChecked = !m_recoveryReadFailed;
@@ -866,6 +1059,9 @@ void FlatpakManager::completeReads() {
             ? QStringLiteral("Bazı Flatpak bilgileri okunamadı; listeler eksik olabilir. Yeniden deneyin.")
             : QStringLiteral("Flatpak bilgileri güncellendi.");
     }
+    // Zincir bitti ya da kesildi (başarısız adım kuyruğu temizler).
+    if (m_followUps.isEmpty())
+        m_updateAllRunning = false;
     // This revision is consumed by QML install/update state bindings.
     // Without a new revision here, reinstalling leaves the button at "Kur"
     // even after the verified installed list is populated.
@@ -886,6 +1082,17 @@ bool FlatpakManager::verifiedTargetState() const
     if (m_pendingKind == QStringLiteral("add-flathub"))
         return m_pendingScope == QStringLiteral("user") && m_successfulReadKinds.contains(remoteRead)
                && hasRemote(QStringLiteral("user"), QStringLiteral("flathub"));
+    // Toplu güncelleme ve temizlik: komut başarıyla bitti ve envanter yeniden okundu.
+    // (Güncellenemeyen sabitlenmiş/EOL bir ref listede kalabilir; bu bir hata değildir.)
+    if (m_pendingKind == QStringLiteral("update-all") || m_pendingKind == QStringLiteral("remove-unused"))
+        return m_successfulReadKinds.contains(installedRead)
+               && m_successfulReadKinds.contains(QStringLiteral("updates:") + m_pendingScope);
+    if (m_pendingKind == QStringLiteral("install-ref"))
+        return m_pendingScope == QStringLiteral("user") && m_successfulReadKinds.contains(installedRead)
+               && isInstalled(QStringLiteral("user"), m_pendingId);
+    if (m_pendingKind == QStringLiteral("add-remote"))
+        return m_pendingScope == QStringLiteral("user") && m_successfulReadKinds.contains(remoteRead)
+               && hasRemote(QStringLiteral("user"), m_pendingId);
     if (m_pendingKind == QStringLiteral("update")) {
         if (!m_successfulReadKinds.contains(installedRead) || !isInstalled(m_pendingScope, m_pendingId)
             || m_pendingBeforeCommit.isEmpty()) return false;

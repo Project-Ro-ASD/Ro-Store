@@ -1,0 +1,39 @@
+[Global]
+IconName=ro-store
+Comment=Ro-Store
+DesktopEntry=org.projectro.RoStore
+
+[Event/guncellemeVar]
+Name=Güncellemeler var
+Comment=Arka plan denetimi yeni güncellemeler buldu
+Action=Popup
+
+[Event/islemTamamlandi]
+Name=Paket işlemi tamamlandı
+Comment=Kurma, kaldırma veya güncelleme pencere arka plandayken bitti
+Action=Popup
+
+[Event/islemBasarisiz]
+Name=Paket işlemi başarısız
+Comment=Kurma, kaldırma veya güncelleme hata verdi
+Action=Popup
+
+[Event/arkaPlanda]
+Name=Tepside çalışıyor
+Comment=Pencere kapatıldığında Ro-Store'un tepside kaldığını bildirir
+Action=Popup
+
+[Event/yenidenBaslatmaGerekli]
+Name=Yeniden başlatma gerekiyor
+Comment=Hazırlanan güncellemeler bilgisayar yeniden başlatıldığında kurulacak
+Action=Popup
+
+[Event/cevrimdisiTamamlandi]
+Name=Güncellemeler kuruldu
+Comment=Yeniden başlatmada uygulanan güncellemeler başarıyla bitti
+Action=Popup
+
+[Event/cevrimdisiBasarisiz]
+Name=Güncellemeler kurulamadı
+Comment=Yeniden başlatmada uygulanan güncellemeler hata verdi
+Action=Popup

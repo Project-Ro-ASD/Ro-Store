@@ -1,0 +1,16 @@
+# Sistem Ayarları > Sistem Yönetimi > Yazılım Güncelleme
+# Discover'ın kcm_updates sayfasının yerini tutar: Ro-Store'u güncellemeler bölümünde açar.
+# Konum: /usr/share/plasma/systemsettings/externalmodules/ (systemsettings dış uygulama girişi).
+[Desktop Entry]
+Type=Application
+Name=Software Update
+Name[tr]=Yazılım Güncelleme
+Comment=Check and install system, application and firmware updates
+Comment[tr]=Sistem, uygulama ve donanım yazılımı güncellemelerini denetle ve kur
+Icon=system-software-update
+Exec=ro-store --section updates
+NoDisplay=true
+X-KDE-System-Settings-Parent-Category=system-administration
+X-KDE-Weight=30
+X-KDE-Keywords=updates,offline,automatic,flatpak,firmware,Ro-Store
+X-KDE-Keywords[tr]=güncelleme,güncellemeler,çevrimdışı,otomatik,flatpak,donanım yazılımı,Ro-Store

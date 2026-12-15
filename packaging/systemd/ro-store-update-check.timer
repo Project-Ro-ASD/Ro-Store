@@ -1,0 +1,12 @@
+[Unit]
+Description=Ro-Store günlük güncelleme denetimi
+
+[Timer]
+# Girişten kısa süre sonra (bekleyen güncelleme ve önceki yeniden başlatmanın sonucu) ve günlük.
+OnStartupSec=3min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
