@@ -108,8 +108,7 @@ public:
     Q_INVOKABLE void checkRecovery();
     Q_INVOKABLE void acknowledgeRecovery();
 
-    bool updatingAll() const { return !m_followUps.isEmpty() || m_pendingKind == QStringLiteral("update-all")
-                                      || m_pendingKind == QStringLiteral("remove-unused"); }
+    bool updatingAll() const { return m_updateAllRunning; }
 
 signals:
     void changed();
@@ -215,5 +214,6 @@ private:
     int m_permissionsRevision = 0;
     int m_inventoryRevision = 0;
     QList<QPair<QString, QString>> m_followUps;   // (işlem, kapsam): updateAll zinciri
+    bool m_updateAllRunning = false;              // zincirin son adımı doğrulanana dek
     QVariantMap m_inspected;                      // son okunan .flatpakref/.flatpakrepo
 };

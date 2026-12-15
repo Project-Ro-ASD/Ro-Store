@@ -509,6 +509,7 @@ void FlatpakManager::updateAll() {
         fail(QStringLiteral("Bekleyen Flatpak güncellemesi yok.")); return;
     }
     m_followUps = chain;
+    m_updateAllRunning = true;
     startNextFollowUp();
 }
 void FlatpakManager::removeUnused(const QString &scope) {
@@ -527,8 +528,10 @@ void FlatpakManager::startNextFollowUp() {
     else
         started = startMutation(kind, scope, QStringLiteral("unused.runtimes"),
                                 unusedArgs(scope));
-    if (!started)
+    if (!started) {
         m_followUps.clear();
+        m_updateAllRunning = false;
+    }
     emit changed();
 }
 namespace {
@@ -1056,6 +1059,9 @@ void FlatpakManager::completeReads() {
             ? QStringLiteral("Bazı Flatpak bilgileri okunamadı; listeler eksik olabilir. Yeniden deneyin.")
             : QStringLiteral("Flatpak bilgileri güncellendi.");
     }
+    // Zincir bitti ya da kesildi (başarısız adım kuyruğu temizler).
+    if (m_followUps.isEmpty())
+        m_updateAllRunning = false;
     // This revision is consumed by QML install/update state bindings.
     // Without a new revision here, reinstalling leaves the button at "Kur"
     // even after the verified installed list is populated.
