@@ -204,6 +204,7 @@ private:
     QVariantList m_updates;
     QVariantList m_catalog;
     QNetworkAccessManager m_metadataNetwork;
+    QNetworkAccessManager m_descriptorNetwork;   // .flatpakref: üst veri kuyruğunu beklemesin
     QHash<QString, QVariantMap> m_metadataCache;
     QHash<QString, QVariantMap> m_permissionsCache;
     QSet<QProcess *> m_permissionProcesses;

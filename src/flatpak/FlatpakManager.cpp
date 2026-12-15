@@ -551,7 +551,7 @@ void FlatpakManager::inspectDescriptor(const QString &source) {
         request.setTransferTimeout(20000);
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                              QNetworkRequest::NoLessSafeRedirectPolicy);
-        QNetworkReply *reply = m_metadataNetwork.get(request);
+        QNetworkReply *reply = m_descriptorNetwork.get(request);
         connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64) {
             if (received > 256 * 1024) reply->abort();
         });
@@ -625,6 +625,7 @@ void FlatpakManager::finishInspection(const QString &source, const QByteArray &d
     }
     info.insert(QStringLiteral("error"), problem);
     info.insert(QStringLiteral("ok"), problem.isEmpty());
+    qInfo() << "FLATPAK DESCRIPTOR:" << source << (problem.isEmpty() ? QStringLiteral("ok") : problem);
     if (problem.isEmpty())
         m_inspected = info;
     emit descriptorInspected(info);
