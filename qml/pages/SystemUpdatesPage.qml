@@ -26,6 +26,12 @@ Item {
     property var releaseInfo: null
     SystemUpdateCache { id: updateCache; packageTransactionManager: page.packageTransactionManager }
     SystemOfflineUpgrade { id: offlineUpdate; transactionManager: page.packageTransactionManager }
+    // Fedora sürüm yükseltmesi: yalnız Ro-ASD bir sonraki sürümün kanalını yayınladığında görünür.
+    SystemReleaseUpgrade {
+        id: releaseUpgrade
+        transactionManager: page.packageTransactionManager
+        Component.onCompleted: checkAvailability("beta")
+    }
     property bool showAdvancedTools: false
 
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
@@ -259,6 +265,63 @@ Item {
         }
     }
 
+    Dialog {
+        id: releasePrepareConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(page.width - 24, 540)
+        modal: true
+        title: releaseUpgrade.targetLabel + " yükseltmesini indir"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: releaseUpgrade.stageOffline()
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: "Yaklaşık " + page.formatCacheBytes(releaseUpgrade.planBytes) + " indirilecek. " +
+                  releaseUpgrade.planCount + " paket değişecek" +
+                  (releaseUpgrade.removalCount > 0
+                       ? ", " + releaseUpgrade.removalCount + " paket kaldırılacak: " + releaseUpgrade.removalText
+                       : "") + ". " +
+                  "İndirme sırasında bilgisayarı kullanmaya devam edebilirsin; şimdi hiçbir şey kurulmaz. " +
+                  "Yükseltme, ayrıca onay verdiğin yeniden başlatmada uygulanır."
+        }
+    }
+
+    Dialog {
+        id: releaseRebootConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(page.width - 24, 540)
+        title: "Yeniden başlat ve " + releaseUpgrade.targetLabel + " sürümüne geç"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: releaseUpgrade.requestConfirmedReboot()
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: "Bilgisayar yeniden başlayacak ve yükseltme uygulanacak. Bu, internet hızından " +
+                  "bağımsız olarak uzun sürebilir. Çalışmalarını kaydet, dizüstü bilgisayarı prize tak " +
+                  "ve işlem bitene kadar kapatma. Şimdi yeniden başlatılsın mı?"
+        }
+    }
+
+    Dialog {
+        id: releaseDiscardConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(page.width - 24, 520)
+        title: "Hazırlanan yükseltmeyi iptal et"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: releaseUpgrade.discardPrepared()
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: "İndirilen " + releaseUpgrade.targetLabel + " paketleri silinecek ve sistem " +
+                  releaseUpgrade.currentLabel + " olarak kalacak. İptal edilsin mi?"
+        }
+    }
+
     Component.onCompleted: {
         if (updates && !updates.checked && !updates.loading)
             updates.refresh()
@@ -327,6 +390,126 @@ Item {
                 warning: true
                 iconName: "dialog-warning"
                 text: updates.error
+            }
+
+            // Fedora sürüm yükseltme kartı: SystemReleaseUpgrade durumuna bağlıdır.
+            CardFrame {
+                id: releaseCard
+                Layout.fillWidth: true
+                // Yalnız akış başladıktan sonra; yeni sürümü ReleaseAnnouncement duyurur.
+                visible: releaseUpgrade.busy || releaseUpgrade.offlineReady || releaseUpgrade.message.length > 0
+                         || releaseUpgrade.outcomeUnknown || releaseUpgrade.completed
+                padding: RoTokens.spaceLg
+                radius: RoTokens.radiusLg
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: RoTokens.spaceSm
+                    Label {
+                        text: "SÜRÜM YÜKSELTME"
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.highlightColor
+                    }
+                    Kirigami.Heading {
+                        level: 3
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: releaseUpgrade.completed ? "Yükseltme tamamlandı"
+                              : releaseUpgrade.outcomeUnknown ? "Yükseltme uygulanmadı"
+                              : releaseUpgrade.offlineReady ? "Yeniden başlatmaya hazır"
+                              : releaseUpgrade.preparing ? releaseUpgrade.targetLabel + " indiriliyor"
+                              : releaseUpgrade.ready ? releaseUpgrade.targetLabel + " planı hazır"
+                              : releaseUpgrade.busy ? "Yükseltme hesaplanıyor"
+                              : releaseUpgrade.targetLabel + " yayında"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: releaseUpgrade.message.length > 0 ? releaseUpgrade.message
+                              : "Şu an " + releaseUpgrade.currentLabel + " kullanıyorsun. Önce ne değişeceğini "
+                                + "görürsün; onaylamadan hiçbir şey indirilmez ya da kurulmaz."
+                        wrapMode: Text.WordWrap
+                        color: page.secondaryText
+                    }
+                    ProgressBar {
+                        Layout.fillWidth: true
+                        visible: releaseUpgrade.preparing || (releaseUpgrade.busy && !releaseUpgrade.ready)
+                        indeterminate: !releaseUpgrade.preparing
+                        from: 0
+                        to: 100
+                        value: releaseUpgrade.progressPercent
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: RoTokens.spaceSm
+                        ThemedActionButton {
+                            visible: releaseUpgrade.available && !releaseUpgrade.busy && !releaseUpgrade.offlineReady
+                                     && !releaseUpgrade.outcomeUnknown
+                            accented: true
+                            text: "Neler değişeceğini göster"
+                            onClicked: releaseUpgrade.resolve()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.ready
+                            accented: true
+                            text: "İndir ve hazırla"
+                            enabled: releaseUpgrade.ready && !releaseUpgrade.unsafePlan
+                            onClicked: releasePrepareConfirmation.open()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.busy && !releaseUpgrade.preparing
+                                     && (releaseUpgrade.ready || releaseUpgrade.unsafePlan)
+                            text: "Vazgeç"
+                            onClicked: releaseUpgrade.abandonPlan()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.offlineReady
+                            accented: true
+                            text: releaseUpgrade.rebootRequestRunning ? "Yeniden başlatılıyor..."
+                                                                      : "Yeniden başlat ve yükselt"
+                            enabled: !releaseUpgrade.rebootRequestRunning
+                            onClicked: releaseRebootConfirmation.open()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.offlineReady
+                            text: "Yükseltmeyi iptal et"
+                            enabled: !releaseUpgrade.rebootRequestRunning
+                            onClicked: releaseDiscardConfirmation.open()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.outcomeUnknown
+                            text: "Kalanları temizle"
+                            enabled: !releaseUpgrade.busy
+                            onClicked: releaseDiscardConfirmation.open()
+                        }
+                        ThemedActionButton {
+                            visible: releaseUpgrade.outcomeUnknown
+                            text: "Kaydı kapat"
+                            enabled: !releaseUpgrade.busy
+                            onClicked: releaseUpgrade.acknowledgeNotApplied()
+                        }
+                    }
+                    Button {
+                        visible: (releaseUpgrade.ready || releaseUpgrade.unsafePlan || releaseUpgrade.preparing)
+                                 && releaseUpgrade.planCount > 0
+                        flat: true
+                        icon.name: releasePlanView.visible ? "arrow-down" : "arrow-right"
+                        text: releasePlanView.visible ? "Ayrıntıları gizle"
+                                                      : "Ayrıntıları göster (" + releaseUpgrade.planCount + " paket)"
+                        onClicked: releasePlanView.visible = !releasePlanView.visible
+                    }
+                    ScrollView {
+                        id: releasePlanView
+                        visible: false
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                        TextArea {
+                            readOnly: true
+                            wrapMode: Text.NoWrap
+                            text: releaseUpgrade.planText
+                            font.family: "monospace"
+                        }
+                    }
+                }
             }
 
             // Sürüm yükseltme / çevrimdışı hazırlık kartı: SystemOfflineUpgrade durumuna bağlıdır.
@@ -503,9 +686,22 @@ Item {
             // Ro-ASD sürüm duyurusu: çevrimdışı hazırlık sürmüyorsa görünür.
             ReleaseAnnouncement {
                 Layout.fillWidth: true
-                visible: hasInfo && !dismissed && !stageCard.active
-                releaseInfo: page.releaseInfo
-                onDetailsRequested: pageScroll.contentY = 0
+                visible: hasInfo && !dismissed && !stageCard.active && !releaseCard.visible
+                // QA önizlemesi (page.releaseInfo) yoksa gerçek veri SystemReleaseUpgrade'den gelir.
+                releaseInfo: page.releaseInfo ? page.releaseInfo
+                             : releaseUpgrade.available ? {
+                                   name: releaseUpgrade.targetLabel,
+                                   version: releaseUpgrade.targetRelease,
+                                   current: releaseUpgrade.currentRelease,
+                                   summary: "Şu an " + releaseUpgrade.currentLabel + " kullanıyorsun. "
+                                            + "Uygulamaların, dosyaların ve ayarların korunur."
+                               }
+                             : null
+                onDetailsRequested: {
+                    if (!page.releaseInfo)
+                        releaseUpgrade.resolve()
+                    pageScroll.contentY = 0
+                }
             }
 
             // Özet kutusu

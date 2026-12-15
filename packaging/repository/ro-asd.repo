@@ -1,6 +1,6 @@
 [ro-asd-dev]
-name=Ro-ASD Fedora 44 Dev - $basearch
-mirrorlist=https://packages.ro-asd.org/channels/fedora/44/dev/$basearch.txt
+name=Ro-ASD Fedora $releasever Dev - $basearch
+mirrorlist=https://packages.ro-asd.org/channels/fedora/$releasever/dev/$basearch.txt
 enabled=0
 priority=10
 gpgcheck=1
@@ -12,8 +12,8 @@ metadata_expire=300
 skip_if_unavailable=0
 
 [ro-asd-beta]
-name=Ro-ASD Fedora 44 Beta - $basearch
-mirrorlist=https://packages.ro-asd.org/channels/fedora/44/beta/$basearch.txt
+name=Ro-ASD Fedora $releasever Beta - $basearch
+mirrorlist=https://packages.ro-asd.org/channels/fedora/$releasever/beta/$basearch.txt
 enabled=1
 priority=10
 gpgcheck=1
@@ -25,8 +25,8 @@ metadata_expire=300
 skip_if_unavailable=0
 
 [ro-asd-stable]
-name=Ro-ASD Fedora 44 Stable - $basearch
-mirrorlist=https://packages.ro-asd.org/channels/fedora/44/stable/$basearch.txt
+name=Ro-ASD Fedora $releasever Stable - $basearch
+mirrorlist=https://packages.ro-asd.org/channels/fedora/$releasever/stable/$basearch.txt
 enabled=0
 priority=10
 gpgcheck=1

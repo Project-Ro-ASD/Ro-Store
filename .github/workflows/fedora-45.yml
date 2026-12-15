@@ -1,0 +1,101 @@
+name: Build Fedora 45 RPM
+
+# Fedora 45 derleme denetimi. Yayın üretmez: release.yml Fedora 44 yayınını yapmaya
+# devam eder. Bu iş, Fedora 45'in (Qt 6.12) kaynakla uyumunu her PR'da gösterir ve
+# Ro-Infrastructure'da `checks_by_fedora: {"45": ["Fedora 45 RPM - x86_64"]}` olarak
+# istenebilir.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rpm:
+    name: Fedora 45 RPM - x86_64
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:45
+
+    steps:
+      - name: Install Git for source checkout
+        run: dnf -y install git
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          dnf -y install \
+            cmake \
+            dbus-daemon \
+            ninja-build \
+            gcc-c++ \
+            python3 \
+            qt6-qtbase-devel \
+            qt6-qtdeclarative-devel \
+            kf6-kirigami \
+            rpm-build \
+            rpmlint \
+            desktop-file-utils \
+            appstream \
+            appstream-qt-devel
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit, D-Bus navigation and Flatpak backend tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Build RPM
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n -E \
+            's/^[[:space:]]*VERSION[[:space:]]+([0-9.]+).*/\1/p' \
+            CMakeLists.txt | head -n1)"
+          test -n "$version"
+          topdir="$RUNNER_TEMP/ro-store-rpmbuild"
+          mkdir -p "$topdir"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          git -c safe.directory="$GITHUB_WORKSPACE" archive \
+            --format=tar.gz --prefix="ro-store-${version}/" \
+            --output="$topdir/SOURCES/ro-store-${version}.tar.gz" "$GITHUB_SHA"
+          cp packaging/rpm/ro-store.spec "$topdir/SPECS/ro-store.spec"
+          rpmbuild -ba "$topdir/SPECS/ro-store.spec" \
+            --define "_topdir $topdir" \
+            --define "dist .fc45" \
+            --define "ro_release 1"
+          mkdir -p packages
+          cp "$topdir/RPMS/x86_64"/*.rpm packages/
+          test "$(rpm -qp --qf '%{RELEASE}' packages/ro-store-*.x86_64.rpm)" = "1.fc45"
+
+      - name: Install RPM and start once
+        shell: bash
+        run: |
+          set -euo pipefail
+          dnf -y install --nogpgcheck --allowerasing packages/ro-store-*.x86_64.rpm
+          for args in "" "--qa-open-system-updates"; do
+            set +e
+            QT_QPA_PLATFORM=offscreen timeout 4s /usr/bin/ro-store $args > /tmp/ro-store.log 2>&1
+            status=$?
+            set -e
+            cat /tmp/ro-store.log
+            if grep -Ei 'failed to load component|contains no type named|module .* is not installed' \
+                 /tmp/ro-store.log; then
+              exit 1
+            fi
+            if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
+              exit "$status"
+            fi
+          done
