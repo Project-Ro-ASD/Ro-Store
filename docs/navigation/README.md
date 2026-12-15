@@ -71,10 +71,25 @@ Ro-Store yanıt vermeden kapanırsa istemci D-Bus'ın kendi hatalarını
   İstek, arayüz yüklenene kadar bekletilir; sonra aynı gezinme yolu kullanılır.
 - **Sıcak:** Çalışan örnek pencereyi öne getirir (simge durumundan ya da sistem
   tepsisinden de) ve görünümü açar.
-- **Tek örnek:** Ro-Store çalışırken yeniden başlatılırsa yeni süreç
-  `org.projectro.RoStore.Application1.Activate` ile çalışan pencereyi öne
-  getirip çıkar. QA çalıştırmaları (`--qa-*`) adı yalnız `--qa-navigation` ile
-  alır.
+- **Tek örnek:** Ro-Store çalışırken yeniden başlatılırsa yeni süreç isteğini
+  `org.projectro.RoStore.Application1` (nesne `/org/projectro/RoStore`) ile
+  çalışan örneğe iletip çıkar. QA çalıştırmaları (`--qa-*`) adı yalnız
+  `--qa-navigation` ile alır.
+
+## Application1 (iç arayüz, sürümsüz)
+
+Ro-Store'un kendi süreçleri arasında kullanılır; başka uygulamalar Navigation1'i
+kullanmalıdır.
+
+| Metot | İmza | Ne zaman |
+| --- | --- | --- |
+| `Activate()` | `() → ()` | Argümansız ikinci `ro-store` çağrısı: pencereyi öne getirir. |
+| `ActivateSection(s section, s activationToken)` | `(ss) → ()` | `ro-store --section updates` (bildirim, tepsi, Sistem Ayarları girişi, `.desktop` eylemi). |
+| `Open(as uris, s activationToken)` | `(ass) → ()` | `ro-store %U`: `appstream://`, `appstream:`, `flatpak+https://`, yerel `.rpm` / `.flatpakref` / `.flatpakrepo`. |
+
+`activationToken`, ikinci sürecin aldığı `XDG_ACTIVATION_TOKEN`'dır (Wayland'de
+pencereyi öne getirmek için); boş olabilir. Bağlantılar hiçbir kurulum başlatmaz:
+uygulama sayfası ya da bilgi ve onay penceresi açılır.
 
 ## Örnek çağrılar
 

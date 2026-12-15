@@ -721,6 +721,81 @@ private slots:
         QVERIFY2(!list2.out.contains(m_flatpakApp), qPrintable("kaldırılan uygulama hâlâ listede:\n" + list2.out));
     }
 
+    // (b2) Discover devri: gerçek flatpak ile tek uygulama güncelleme, "tümünü güncelle"
+    // zinciri (güncelleme + kullanılmayan runtime temizliği) ve .flatpakref ile kurulum.
+    // Güncelleme yaratmak için uygulama bir önceki commit'e indirilir.
+    void b2_flatpakUpdateAndRef()
+    {
+        FlatpakManager fm;
+        fm.setTransactionManager(m_mgr);
+        fm.refresh();
+        QVERIFY(waitFor([&]() { return flatpakIdle(fm); }, 120000));
+        if (!fm.hasRemote(QStringLiteral("user"), QStringLiteral("flathub"))) {
+            fm.addFlathubUser();
+            QVERIFY(waitFor([&]() { return flatpakIdle(fm); }, 180000));
+            QVERIFY2(!fm.outcomeUnknown(), qPrintable(fm.message()));
+        }
+
+        // .flatpakref ile kurulum (dosya Flathub'dan; onaylanan yerel kopyadan kurulur).
+        const QString refPath = QDir::temp().filePath(m_flatpakApp + QStringLiteral(".flatpakref"));
+        const auto dl = run(QStringLiteral("curl"), {QStringLiteral("-fsSL"), QStringLiteral("-o"), refPath,
+            QStringLiteral("https://dl.flathub.org/repo/appstream/") + m_flatpakApp + QStringLiteral(".flatpakref")});
+        QVERIFY2(dl.code == 0, qPrintable(dl.out));
+        QSignalSpy inspected(&fm, &FlatpakManager::descriptorInspected);
+        fm.inspectDescriptor(refPath);
+        QVERIFY(waitFor([&]() { return inspected.count() > 0; }, 30000));
+        const QVariantMap info = inspected.first().first().toMap();
+        QVERIFY2(info.value(QStringLiteral("ok")).toBool(), qPrintable(info.value(QStringLiteral("error")).toString()));
+        QCOMPARE(info.value(QStringLiteral("name")).toString(), m_flatpakApp);
+        QVERIFY(info.value(QStringLiteral("isFlathub")).toBool());
+        fm.applyInspected();
+        QVERIFY2(fm.busy(), qPrintable("ref kurulumu başlamadı: " + fm.message()));
+        QVERIFY2(waitFor([&]() { return flatpakIdle(fm); }, 40 * 60 * 1000, 200), "ref kurulumu zaman aşımı");
+        QVERIFY2(!fm.outcomeUnknown(), qPrintable("ref kurulumu belirsiz: " + fm.message() + "\n" + fm.operationLog()));
+        QVERIFY(fm.isInstalled(QStringLiteral("user"), m_flatpakApp));
+
+        // Bir önceki commit'e indir → güncelleme oluşsun.
+        const auto log = run(QStringLiteral("flatpak"), {QStringLiteral("--user"), QStringLiteral("remote-info"),
+            QStringLiteral("--log"), QStringLiteral("flathub"), m_flatpakApp}, 120000);
+        QStringList commits;
+        for (const QString &line : log.out.split(QLatin1Char('\n'))) {
+            const QString t = line.trimmed();
+            if (t.startsWith(QStringLiteral("Commit:")))
+                commits << t.section(QLatin1Char(':'), 1).trimmed();
+        }
+        if (commits.size() < 2)
+            QSKIP("Flathub'da önceki commit yok; güncelleme yaratılamadı");
+        auto downgrade = [&]() {
+            const auto r = run(QStringLiteral("flatpak"), {QStringLiteral("--user"), QStringLiteral("update"),
+                QStringLiteral("-y"), QStringLiteral("--noninteractive"), QStringLiteral("--commit=") + commits.at(1),
+                m_flatpakApp}, 30 * 60 * 1000);
+            QVERIFY2(r.code == 0, qPrintable(r.out));
+            fm.refresh();
+            QVERIFY(waitFor([&]() { return flatpakIdle(fm); }, 180000));
+            QVERIFY2(fm.hasUpdate(QStringLiteral("user"), m_flatpakApp), "indirmeden sonra güncelleme görünmüyor");
+        };
+
+        downgrade();
+        fm.update(QStringLiteral("user"), m_flatpakApp);
+        QVERIFY2(fm.busy(), qPrintable("güncelleme başlamadı: " + fm.message()));
+        QVERIFY2(waitFor([&]() { return flatpakIdle(fm); }, 30 * 60 * 1000, 200), "güncelleme zaman aşımı");
+        QVERIFY2(!fm.outcomeUnknown(), qPrintable("güncelleme belirsiz: " + fm.message() + "\n" + fm.operationLog()));
+        QVERIFY(!fm.hasUpdate(QStringLiteral("user"), m_flatpakApp));
+
+        downgrade();
+        fm.updateAll();
+        QVERIFY2(fm.updatingAll(), qPrintable("toplu güncelleme başlamadı: " + fm.message()));
+        QVERIFY2(waitFor([&]() { return flatpakIdle(fm) && !fm.updatingAll(); }, 40 * 60 * 1000, 200),
+                 "toplu güncelleme zaman aşımı");
+        QVERIFY2(!fm.outcomeUnknown(), qPrintable("toplu güncelleme belirsiz: " + fm.message() + "\n" + fm.operationLog()));
+        QVERIFY(!fm.hasUpdate(QStringLiteral("user"), m_flatpakApp));
+        qInfo().noquote() << "b2 işlem günlüğü (son 400):" << fm.operationLog().right(400);
+
+        fm.uninstall(QStringLiteral("user"), m_flatpakApp);
+        QVERIFY(waitFor([&]() { return flatpakIdle(fm); }, 10 * 60 * 1000, 200));
+        QVERIFY2(!fm.outcomeUnknown(), qPrintable(fm.message()));
+    }
+
     // (e, devam) Flatpak geçmişi
     void e2_flatpakHistory()
     {

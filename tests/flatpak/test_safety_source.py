@@ -74,23 +74,32 @@ class FlatpakSafetyGuards(unittest.TestCase):
         self.assertIn('QStringLiteral("id")', catalog)
         detail = (ROOT / "qml/pages/FlatpakDetailPage.qml").read_text()
         self.assertIn("page.installable", detail)
-        self.assertIn('action === "install" && (!installable || !permissionsReady)', detail)
+        # Kurma düğmesi yalnız kullanıcı kapsamındaki Flathub kataloğu uygulamasında ve
+        # izinler okunduktan sonra açılır (actionAllowed tek kapı).
+        self.assertRegex(
+            detail,
+            r'action === "install"\) return userFlathub && installable && permissionsReady\b')
         self.assertIn('enabled: !page.blocked && page.permissionsReady', detail)
 
-    def test_release_scope_is_read_only_outside_user_flathub(self):
+    def test_system_scope_allows_only_removal_and_updates(self):
+        # 1.3.0 politikası (Discover'ın yerine geçiş, kullanıcı kararı 2026-12-16): sistem
+        # kapsamında yalnız kaldırma ve güncelleme; flatpak sistem yardımcısı Polkit ile yetki
+        # ister. Sistem kapsamında kurma, depo ekleme ve .flatpakref kurulumu yoktur.
         start = method("startMutation").split("void FlatpakManager::install", 1)[0]
-        self.assertIn('scope != QStringLiteral("user")', start)
-        self.assertIn('kind != QStringLiteral("add-flathub")', start)
+        system = re.search(r"static const QStringList systemKinds = \{(.*?)\};", start, re.S)
+        self.assertIsNotNone(system)
+        self.assertEqual(set(re.findall(r'QStringLiteral\("([a-z-]+)"\)', system.group(1))),
+                         {"uninstall", "update", "update-all", "remove-unused"})
+        self.assertIn('(scope == QStringLiteral("user") ? userKinds : systemKinds).contains(kind)', start)
+        # Kapsam/işlem denetimi kilit ve günlükten önce: reddedilen işlem iz bırakmaz.
+        self.assertLess(start.index(".contains(kind)"), start.index("if (!acquireLock())"))
         install = method("install").split("void FlatpakManager::uninstall", 1)[0]
-        self.assertIn('remote != QStringLiteral("flathub")', install)
+        self.assertIn('scope != QStringLiteral("user") || remote != QStringLiteral("flathub")', install)
         uninstall = method("uninstall").split("void FlatpakManager::update", 1)[0]
-        self.assertIn('scope != QStringLiteral("user")', uninstall)
-        update = method("update").split("void FlatpakManager::addFlathubUser", 1)[0]
-        self.assertNotIn("startMutation(", update)
-        page = (ROOT / "qml/pages/FlatpakPage.qml").read_text()
-        detail = (ROOT / "qml/pages/FlatpakDetailPage.qml").read_text()
-        self.assertIn('enabled: false', page)
-        self.assertIn('enabled: false', detail)
+        self.assertIn("isInstalled(scope, id)", uninstall)
+        # Sistem kapsamında --noninteractive verilmez: Polkit parola sorusu kapanmamalı.
+        self.assertRegex(uninstall, r'if \(scope == QStringLiteral\("user"\)\)\s*args << QStringLiteral\("--noninteractive"\)')
+        self.assertNotIn("--delete-data", uninstall)
 
     def test_tray_exit_guard(self):
         self.assertIn("transactionManager.busy || flatpakManager.busy || flatpakManager.verifying", WINDOW)

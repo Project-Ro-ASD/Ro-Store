@@ -3,8 +3,19 @@ Type=Application
 Version=1.0
 Name=Ro-Store
 Comment=Browse and manage Ro-ASD applications
-Exec=ro-store
+Comment[tr]=Ro-ASD uygulamalarını bul, kur ve güncelle
+Exec=ro-store %U
 Icon=ro-store
 Terminal=false
 Categories=System;PackageManager;
 StartupNotify=true
+# Discover'ın yerine: appstream:// bağlantıları (Plasma menüsü, KRunner, Dolphin, web),
+# flatpak+https:// bağlantıları, yerel .rpm / .flatpakref / .flatpakrepo dosyaları.
+MimeType=x-scheme-handler/appstream;x-scheme-handler/flatpak+https;application/x-rpm;application/vnd.flatpak.ref;application/vnd.flatpak.repo;
+Actions=Updates;
+
+[Desktop Action Updates]
+Name=Show Available Updates
+Name[tr]=Güncellemeleri göster
+Icon=system-software-update
+Exec=ro-store --section updates

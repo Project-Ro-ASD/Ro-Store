@@ -80,7 +80,8 @@ Item {
         page.visibleRows = output
     }
     function request(action, row) {
-        if (page.blocked || action === "update" || ((action === "install" || action === "uninstall") && (row.scope !== "user" || (row.origin || "") !== "flathub"))) return
+        // Kurma yalnız kullanıcı kapsamındaki Flathub'dan; kaldırma ve güncelleme her kapsamda.
+        if (page.blocked || (action === "install" && (row.scope !== "user" || (row.origin || "") !== "flathub"))) return
         requestedAction = action
         requestedScope = row.scope || selectedScope
         requestedId = row.id || ""
@@ -93,6 +94,8 @@ Item {
             flatpak.install(requestedScope, requestedRemote, requestedId)
         else if (requestedAction === "uninstall")
             flatpak.uninstall(requestedScope, requestedId)
+        else if (requestedAction === "update")
+            flatpak.update(requestedScope, requestedId)
         else if (requestedAction === "flathub")
             flatpak.addFlathubUser()
     }
@@ -555,7 +558,7 @@ Item {
                                 Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
                                 visible: page.tab === "installed"
                                 text: "Çalıştır"
-                                enabled: !flatpak.busy && cell.modelData.scope === "user" && cell.modelData.origin === "flathub"
+                                enabled: !flatpak.busy
                                 onClicked: flatpak.launch(cell.modelData.scope, cell.modelData.id)
                             }
                             ThemedActionButton {
@@ -563,7 +566,7 @@ Item {
                                 Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
                                 visible: page.tab === "installed"
                                 text: "Kaldır"
-                                enabled: !page.blocked && cell.modelData.scope === "user" && cell.modelData.origin === "flathub"
+                                enabled: !page.blocked
                                 onClicked: page.request("uninstall", cell.modelData)
                             }
                             ThemedActionButton {
@@ -571,8 +574,9 @@ Item {
                                 Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
                                 visible: page.tab === "updates"
                                          || (page.tab === "installed" && cell.updatable)
-                                text: "Güncelleme (salt okunur)"
-                                enabled: false
+                                text: "Güncelle"
+                                enabled: !page.blocked && cell.updatable
+                                onClicked: page.request("update", cell.modelData)
                             }
                             ThemedActionButton {
                                 Layout.fillWidth: true
