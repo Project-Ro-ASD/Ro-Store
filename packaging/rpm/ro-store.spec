@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.2.4
+Version:        1.3.0
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -58,7 +58,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.2.4.md
+%doc docs/releases/v1.3.0.md
 %doc docs/navigation/README.md
 %doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
@@ -78,6 +78,13 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Wed Dec 16 2026 Project Ro-ASD - 1.3.0-1
+- Take over Discover's duties: daily dnf and Flatpak update check with a tray icon,
+  offline updates applied on any reboot with a result notification, Flatpak updates
+  and system-scope removal, firmware (fwupd) updates, appstream:// links and
+  .rpm/.flatpakref/.flatpakrepo files, a System Settings entry.
+- Offer the Fedora release upgrade without a terminal.
+- Compile QML to bytecode only: no dependency on the Qt private API.
 * Fri Dec 11 2026 Project Ro-ASD - 1.2.4-1
 - Add the Navigation1 session D-Bus interface for opening package details and search.
 - Keep a single Ro-Store instance and raise the running window on a second launch.
