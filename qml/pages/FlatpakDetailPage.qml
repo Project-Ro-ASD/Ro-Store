@@ -140,20 +140,30 @@ Item {
         }
     }
 
+    // Kurma: yalnız kullanıcı kapsamındaki Flathub kataloğundan. Kaldırma ve güncelleme:
+    // her kapsam ve depodan kurulu uygulamalar (sistem kapsamında flatpak Polkit onayı ister).
+    function actionAllowed(action) {
+        if (blocked || !appData.id) return false
+        if (action === "install") return userFlathub && installable && permissionsReady
+        if (action === "uninstall") return installed
+        if (action === "update") return installed && updatable
+        return false
+    }
+
     function confirmAction(action) {
-        if (blocked || !appData.id || !userFlathub || action === "update" ||
-            (action === "install" && (!installable || !permissionsReady))) return
+        if (!actionAllowed(action)) return
         pendingAction = action
         actionApproval.open()
     }
 
     function executeApproved() {
-        if (blocked || !appData.id || !userFlathub || pendingAction === "update" ||
-            (pendingAction === "install" && (!installable || !permissionsReady))) return
+        if (!actionAllowed(pendingAction)) return
         if (pendingAction === "install")
             flatpak.install(appData.scope, appData.origin, appData.id)
         else if (pendingAction === "uninstall")
             flatpak.uninstall(appData.scope, appData.id)
+        else if (pendingAction === "update")
+            flatpak.update(appData.scope, appData.id)
     }
 
     Dialog {
@@ -303,7 +313,7 @@ Item {
                 ThemedActionButton {
                     text: "Aç"
                     accented: true
-                    visible: page.installed && page.userFlathub
+                    visible: page.installed
                     enabled: page.flatpak && !page.flatpak.busy
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 7
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
@@ -311,15 +321,15 @@ Item {
                 }
                 ThemedActionButton {
                     visible: page.updatable && page.installed
-                    text: "Güncelleme (salt okunur)"
-                    enabled: false
+                    text: "Güncelle"
+                    enabled: !page.blocked
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("update")
                 }
                 ThemedActionButton {
                     text: "Kaldır"
                     outlined: true
-                    visible: page.installed && page.userFlathub
+                    visible: page.installed
                     enabled: !page.blocked
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
                     onClicked: page.confirmAction("uninstall")
@@ -364,8 +374,8 @@ Item {
             },
             NoteBox {
                 Layout.fillWidth: true
-                text: !page.userFlathub
-                      ? "v0.7.0: Sistem kapsamı ve diğer kaynaklar salt okunurdur. Yalnızca kullanıcı kapsamındaki Flathub uygulamaları değiştirilebilir."
+                text: page.installed && page.appData.scope === "system"
+                      ? "Bu uygulama tüm kullanıcılar için (sistem kapsamında) kurulu. Kaldırma ve güncelleme için yönetici onayı istenebilir."
                       : ""
             }
         ]

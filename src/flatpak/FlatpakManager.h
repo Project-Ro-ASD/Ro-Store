@@ -42,6 +42,7 @@ class FlatpakManager : public QObject
     Q_PROPERTY(int metadataRevision READ metadataRevision NOTIFY changed)
     Q_PROPERTY(int permissionsRevision READ permissionsRevision NOTIFY changed)
     Q_PROPERTY(int inventoryRevision READ inventoryRevision NOTIFY inventoryChanged)
+    Q_PROPERTY(bool updatingAll READ updatingAll NOTIFY changed)
 
 public:
     explicit FlatpakManager(QObject *parent = nullptr);
@@ -91,6 +92,15 @@ public:
     Q_INVOKABLE void install(const QString &scope, const QString &remote, const QString &appId);
     Q_INVOKABLE void uninstall(const QString &scope, const QString &appId);
     Q_INVOKABLE void update(const QString &scope, const QString &appId);
+    // Discover'ın yerine: bekleyen güncellemesi olan her kapsamda tüm uygulama ve
+    // runtime'ları günceller, ardından kullanılmayan runtime'ları kaldırır. Kapsamlar
+    // sırayla, her adım ayrı güvenlik kaydı ve doğrulamayla yürür.
+    Q_INVOKABLE void updateAll();
+    Q_INVOKABLE void removeUnused(const QString &scope);
+    // .flatpakref (yerel yol ya da https) / .flatpakrepo dosyasını okur, hiçbir şey kurmaz.
+    // Sonuç descriptorInspected ile gelir; onaydan sonra applyInspected uygular.
+    Q_INVOKABLE void inspectDescriptor(const QString &source);
+    Q_INVOKABLE void applyInspected();
     Q_INVOKABLE void addFlathubUser();
     Q_INVOKABLE void launch(const QString &scope, const QString &appId);
     // Yalnız testler için: değişiklik işlemi güvenlik zaman aşımı (varsayılan 45 dk).
@@ -98,8 +108,14 @@ public:
     Q_INVOKABLE void checkRecovery();
     Q_INVOKABLE void acknowledgeRecovery();
 
+    bool updatingAll() const { return !m_followUps.isEmpty() || m_pendingKind == QStringLiteral("update-all")
+                                      || m_pendingKind == QStringLiteral("remove-unused"); }
+
 signals:
     void changed();
+    // kind: "ref" ya da "repo"; ok=false ise error doludur. Ayrıca name, title, url,
+    // branch, homepage, remoteName, isFlathub, isRuntime.
+    void descriptorInspected(const QVariantMap &info);
     // Inventory updates only: artwork/metadata must not reset the app list.
     void inventoryChanged();
 
@@ -138,6 +154,8 @@ private:
     QString installedCommit(const QString &scope, const QString &appId) const;
     void appendOperationLog(const QString &line);
     void startNextMetadataRequest();
+    void startNextFollowUp();
+    void finishInspection(const QString &source, const QByteArray &data, const QString &error);
 
     QPointer<QObject> m_transactionManager;
     const QString m_program;
@@ -195,4 +213,6 @@ private:
     int m_metadataRevision = 0;
     int m_permissionsRevision = 0;
     int m_inventoryRevision = 0;
+    QList<QPair<QString, QString>> m_followUps;   // (işlem, kapsam): updateAll zinciri
+    QVariantMap m_inspected;                      // son okunan .flatpakref/.flatpakrepo
 };
