@@ -462,9 +462,13 @@ void FlatpakManager::uninstall(const QString &scope, const QString &id) {
     if (!safeScope(scope) || !safeAppId(id) || !isInstalled(scope, id)) {
         fail(QStringLiteral("Seçilen uygulama bu kapsamda kurulu değil.")); return;
     }
-    startMutation(QStringLiteral("uninstall"), scope, id,
-                  {scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--noninteractive"),
-                   QStringLiteral("--assumeyes"), id});
+    // Sistem kapsamında kaldırma wheel dışındaki kullanıcılar için Polkit parolası ister;
+    // --noninteractive bu soruyu da kapatır. stdin /dev/null olduğundan başka soru takılmaz.
+    QStringList args{scoped(scope), QStringLiteral("uninstall")};
+    if (scope == QStringLiteral("user"))
+        args << QStringLiteral("--noninteractive");
+    args << QStringLiteral("--assumeyes") << id;
+    startMutation(QStringLiteral("uninstall"), scope, id, args);
 }
 void FlatpakManager::update(const QString &scope, const QString &id) {
     if (!safeScope(scope) || !safeAppId(id) || !isInstalled(scope, id)) {
@@ -478,6 +482,16 @@ void FlatpakManager::update(const QString &scope, const QString &id) {
                   {scoped(scope), QStringLiteral("update"), QStringLiteral("--noninteractive"),
                    QStringLiteral("--assumeyes"), id});
 }
+namespace {
+// Kullanılmayan runtime temizliği. Sistem kapsamında Polkit sorusuna izin verilir
+// (runtime-uninstall wheel dışında parola ister); --noninteractive onu da kapatırdı.
+QStringList unusedArgs(const QString &scope) {
+    QStringList args{scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--unused")};
+    if (scope == QStringLiteral("user"))
+        args << QStringLiteral("--noninteractive");
+    return args << QStringLiteral("--assumeyes");
+}
+} // namespace
 void FlatpakManager::updateAll() {
     if (m_busy || m_loading || m_outcomeUnknown || !m_followUps.isEmpty()) {
         fail(QStringLiteral("Önceki Flatpak işlemi sürüyor.")); return;
@@ -500,8 +514,7 @@ void FlatpakManager::updateAll() {
 void FlatpakManager::removeUnused(const QString &scope) {
     if (!safeScope(scope)) { fail(QStringLiteral("Geçersiz kapsam.")); return; }
     startMutation(QStringLiteral("remove-unused"), scope, QStringLiteral("unused.runtimes"),
-                  {scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--unused"),
-                   QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")});
+                  unusedArgs(scope));
 }
 void FlatpakManager::startNextFollowUp() {
     if (m_followUps.isEmpty()) return;
@@ -513,8 +526,7 @@ void FlatpakManager::startNextFollowUp() {
                                  QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")});
     else
         started = startMutation(kind, scope, QStringLiteral("unused.runtimes"),
-                                {scoped(scope), QStringLiteral("uninstall"), QStringLiteral("--unused"),
-                                 QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")});
+                                unusedArgs(scope));
     if (!started)
         m_followUps.clear();
     emit changed();
