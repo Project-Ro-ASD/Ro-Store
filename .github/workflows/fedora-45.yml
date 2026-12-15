@@ -40,6 +40,7 @@ jobs:
             qt6-qtbase-devel \
             qt6-qtdeclarative-devel \
             kf6-kirigami \
+            kf6-knotifications-devel \
             rpm-build \
             rpmlint \
             desktop-file-utils \
