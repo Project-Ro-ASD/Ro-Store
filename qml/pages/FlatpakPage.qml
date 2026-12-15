@@ -401,7 +401,7 @@ Item {
             Layout.fillWidth: true
             visible: !flatpak.available
             wrapMode: Text.WordWrap
-            text: "Flatpak bulunamadı. Fedora paket yöneticisinden Flatpak kurduktan sonra yenileyin."
+            text: "Flatpak bulunamadı. sistem paket yöneticisinden Flatpak kurduktan sonra yenileyin."
         }
 
         Label {
