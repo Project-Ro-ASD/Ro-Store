@@ -25,6 +25,8 @@ Requires:       dnf5daemon-server-polkit
 Requires:       polkit
 Requires:       kf6-kirigami
 Requires:       kf6-knotifications
+# Donanım yazılımı güncellemeleri (Discover'ın fwupd arka ucu yerine).
+Recommends:     fwupd
 
 %description
 Ro-Store is the graphical application store for Ro-ASD. It supports RPM and

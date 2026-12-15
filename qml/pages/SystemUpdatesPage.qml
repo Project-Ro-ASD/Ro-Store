@@ -34,6 +34,10 @@ Item {
     }
     property bool showAdvancedTools: false
 
+    // Donanım yazılımı (LVFS / fwupd): Discover'ın fwupd arka ucunun yerine.
+    FirmwareManager { id: firmware }
+    property var pendingFirmware: null
+
     readonly property color secondaryText: Kirigami.ColorUtils.linearInterpolation(
         Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, RoMix.mixSecondaryText)
     readonly property color cardColor: Kirigami.ColorUtils.linearInterpolation(
@@ -175,6 +179,32 @@ Item {
                   " (bağımlılıklar ve depo verisi hariç; gerçek trafik farklı olabilir). " +
                   "Bu yalnızca indirme testidir; hiçbir RPM kurulmayacak. " +
                   "Sınırlı internet kullanıyorsan toplamı incelemeden onaylama."
+        }
+    }
+
+    Dialog {
+        id: firmwareConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(page.width - 24, 530)
+        modal: true
+        title: "Donanım yazılımını güncelle"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: if (page.pendingFirmware) firmware.update(page.pendingFirmware.deviceId)
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: {
+                const f = page.pendingFirmware
+                if (!f) return ""
+                let lines = [f.name + ": " + (f.currentVersion || "?") + " → " + f.version]
+                if (f.description) lines.push(f.description)
+                lines.push("Güncelleme sürerken bilgisayarı kapatmayın ve aygıtı çıkarmayın.")
+                if (f.requireAc) lines.push("Bilgisayar prize takılı olmalı.")
+                if (f.needsReboot) lines.push("Güncelleme bilgisayar yeniden başlatıldığında uygulanır.")
+                if (f.affectsFde) lines.push("Disk şifrelemesi (TPM ile açılan) kullanıyorsanız, kurtarma anahtarınızın elinizde olduğundan emin olun.")
+                return lines.join("\n\n")
+            }
         }
     }
 
@@ -326,6 +356,7 @@ Item {
     Component.onCompleted: {
         if (updates && !updates.checked && !updates.loading)
             updates.refresh()
+        firmware.refresh()
     }
 
     // Tek bir güncelleme satırı gövdesi için ortak parçalar.
@@ -375,7 +406,12 @@ Item {
                     text: pageContent.width < 530 ? "Denetle" : "Yeniden denetle"
                     Accessible.name: "Yeniden denetle"
                     enabled: !updates.loading
-                    onClicked: updates.refresh()
+                    onClicked: {
+                        updates.refresh()
+                        firmware.refresh()
+                        if (page.flatpak && page.flatpak.available && !page.flatpak.busy && !page.flatpak.loading)
+                            page.flatpak.refresh()
+                    }
                 }
                 Button {
                     flat: true
@@ -1102,6 +1138,69 @@ Item {
                                 text: fpRow.modelData.scope === "system" ? "sistem" : "kullanıcı"
                                 font: Kirigami.Theme.smallFont
                                 color: page.secondaryText
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Donanım yazılımı (fwupd). Aygıt yoksa ya da güncelleme yoksa bölüm gizlenir.
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: firmware.available
+                         && (firmware.updates.length > 0 || firmware.busy || firmware.message.length > 0)
+                spacing: RoTokens.spaceMd
+                Kirigami.Heading { level: 2; text: "Donanım yazılımı" }
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: firmware.message.length > 0
+                    type: firmware.rebootRequired ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    text: firmware.message
+                }
+                Repeater {
+                    model: firmware.updates
+                    delegate: Rectangle {
+                        id: fwRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: fwLayout.implicitHeight + RoTokens.spaceMd * 2
+                        radius: RoTokens.radiusMd
+                        color: page.cardColor
+                        RowLayout {
+                            id: fwLayout
+                            anchors.fill: parent
+                            anchors.margins: RoTokens.spaceMd
+                            spacing: RoTokens.spaceMd
+                            Kirigami.Icon {
+                                source: "cpu"
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                                Layout.preferredHeight: Layout.preferredWidth
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing / 2
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: fwRow.modelData.name
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (fwRow.modelData.currentVersion || "?") + "  →  " + fwRow.modelData.version
+                                          + (fwRow.modelData.summary ? " · " + fwRow.modelData.summary : "")
+                                    font: Kirigami.Theme.smallFont
+                                    color: page.secondaryText
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            ThemedActionButton {
+                                text: firmware.activeDevice === fwRow.modelData.deviceId ? "Güncelleniyor…" : "Güncelle"
+                                enabled: !firmware.busy && !firmware.loading
+                                onClicked: {
+                                    page.pendingFirmware = fwRow.modelData
+                                    firmwareConfirmation.open()
+                                }
                             }
                         }
                     }

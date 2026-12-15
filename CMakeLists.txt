@@ -94,6 +94,8 @@ qt_add_executable(ro-store
     src/OfflineOutcome.cpp
     src/UpdateWatcher.h
     src/UpdateWatcher.cpp
+    src/FirmwareManager.h
+    src/FirmwareManager.cpp
 )
 
 qt_add_executable(ro-store-repo-helper
@@ -396,6 +398,23 @@ if(BUILD_TESTING)
     target_include_directories(ro-store-rpm-progress-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(ro-store-rpm-progress-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME rpm-progress COMMAND ro-store-rpm-progress-test)
+
+    # Discover devri: dış bağlantı (appstream://, .rpm, .flatpakref) ve fwupd JSON ayrıştırma.
+    qt_add_executable(ro-store-links-test
+        tests/links/test_links.cpp
+        src/navigation/LinkRouter.cpp
+        src/navigation/LinkRouter.h
+        src/navigation/NavigationRules.h
+        src/navigation/NavigationService.cpp
+        src/navigation/NavigationService.h
+        src/navigation/PackageLookup.cpp
+        src/navigation/PackageLookup.h
+        src/FirmwareManager.cpp
+        src/FirmwareManager.h
+    )
+    target_include_directories(ro-store-links-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-links-test PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
+    add_test(NAME links COMMAND ro-store-links-test)
 
     # Navigation1: özel bir oturum veriyolunda gerçek D-Bus çağrılarıyla sınanır.
     qt_add_executable(ro-store-navigation-test
