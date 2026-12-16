@@ -517,6 +517,7 @@ void SystemReleaseUpgrade::beginConfirmedReboot()
     process->setArguments({QStringLiteral("/usr/bin/dnf5"), QStringLiteral("-y"),
                            QStringLiteral("offline"), QStringLiteral("reboot")});
     process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setStandardInputFile(QProcess::nullDevice());
     m_message = QStringLiteral("Yeniden başlatılıyor. Yükseltme bitene kadar bilgisayarı kapatmayın.");
     qInfo() << "RELEASE UPGRADE REBOOT: explicitly approved by user, target" << m_targetRelease;
     connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {

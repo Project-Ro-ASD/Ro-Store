@@ -421,6 +421,8 @@ void SystemUpdateCache::downloadSelected(const QStringList &nevras,
     args.append(missing);
     process->setArguments(args);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    // dnf5 asks on stdin (e.g. key import); a background query must get EOF, not wait holding the lock.
+    process->setStandardInputFile(QProcess::nullDevice());
     connect(process, &QProcess::readyReadStandardOutput, this, [this, process]() {
         if (m_downloadProcess != process)
             return;

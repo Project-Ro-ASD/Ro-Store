@@ -745,6 +745,7 @@ void SystemOfflineUpgrade::beginConfirmedReboot()
                            QStringLiteral("offline"),
                            QStringLiteral("reboot")});
     process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setStandardInputFile(QProcess::nullDevice());
     m_message = QStringLiteral(
         "Açık onayla DNF5 çevrimdışı yeniden başlatma isteği gönderiliyor. "
         "Kimlik doğrulama penceresi açılabilir. Çalışmalarınızı kaydetmiş olmalısınız.");

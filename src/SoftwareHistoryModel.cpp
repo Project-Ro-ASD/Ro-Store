@@ -34,6 +34,16 @@ void SoftwareHistoryModel::loadDetails(qint64 id)
     process->setProgram(QStringLiteral("/usr/bin/dnf5"));
     process->setArguments({QStringLiteral("history"), QStringLiteral("info"),
                            QString::number(id), QStringLiteral("--json")});
+    process->setStandardInputFile(QProcess::nullDevice());
+    QTimer::singleShot(30000, process, [this, process]() {
+        if (m_detailProcess != process || process->state() == QProcess::NotRunning) return;
+        m_detailProcess = nullptr;
+        m_detailsLoading = false;
+        m_details = QStringLiteral("DNF5 işlem ayrıntıları 30 saniyede okunamadı.");
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        process->kill();
+        emit changed();
+    });
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (m_detailProcess != process || error != QProcess::FailedToStart) return;
         m_detailProcess = nullptr;
@@ -164,6 +174,15 @@ void SoftwareHistoryModel::runNext()
         ? QStringList{QStringLiteral("history"), QStringLiteral("list"), QStringLiteral("--json")}
         : QStringList{step == 1 ? QStringLiteral("--user") : QStringLiteral("--system"),
                       QStringLiteral("history"), QStringLiteral("--reverse"), QStringLiteral("--json")});
+    process->setStandardInputFile(QProcess::nullDevice());
+    QTimer::singleShot(30000, process, [this, process]() {
+        if (m_process != process || process->state() == QProcess::NotRunning) return;
+        m_process = nullptr;
+        m_error = QStringLiteral("Geçmiş kaynaklarından biri 30 saniyede okunamadı; liste eksik olabilir.");
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        process->kill();
+        runNext();
+    });
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (m_process != process || error != QProcess::FailedToStart) return;
         m_process = nullptr;

@@ -830,6 +830,7 @@ void PackageTransactionManager::recheckRecovery()
             historyEnvironment.insert(QStringLiteral("TZ"), QStringLiteral("UTC"));
             history->setProcessEnvironment(historyEnvironment);
             history->setArguments({QStringLiteral("history"), QStringLiteral("list")});
+            history->setStandardInputFile(QProcess::nullDevice());
             connect(history, &QProcess::finished, this,
                 [this, history, message, installed, rpmQueryValid](int code, QProcess::ExitStatus result) {
                     const QString output = QString::fromLocal8Bit(history->readAllStandardOutput());
@@ -873,6 +874,7 @@ void PackageTransactionManager::recheckRecovery()
                     detailsEnvironment.insert(QStringLiteral("TZ"), QStringLiteral("UTC"));
                     details->setProcessEnvironment(detailsEnvironment);
                     details->setArguments({QStringLiteral("history"), QStringLiteral("info"), id});
+                    details->setStandardInputFile(QProcess::nullDevice());
                     connect(details, &QProcess::finished, this,
                         [this, details, message, id, installed, rpmQueryValid](int exit, QProcess::ExitStatus state) {
                             const QString text = QString::fromLocal8Bit(details->readAllStandardOutput());
@@ -1295,6 +1297,8 @@ void PackageTransactionManager::startControlledDownload()
     process->setProgram(QStringLiteral("/usr/bin/dnf5"));
     process->setArguments(args);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    // dnf5 asks on stdin (e.g. key import); the downloader must get EOF, not wait holding the lock.
+    process->setStandardInputFile(QProcess::nullDevice());
     m_activeTransaction->appendTechnicalLog(QStringLiteral("Bağımsız DNF5 indirici: ") + args.join(' '));
     connect(process, &QProcess::readyReadStandardOutput, this, [this, process]() {
         if (!m_activeTransaction || process != m_controlledDownload)
