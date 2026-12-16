@@ -350,6 +350,8 @@ void SystemUpdateModel::previewPlan()
         args.append(names);
     process->setArguments(args);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    // dnf5 asks on stdin (e.g. key import); a background query must get EOF, not wait holding the lock.
+    process->setStandardInputFile(QProcess::nullDevice());
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
@@ -452,6 +454,8 @@ void SystemUpdateModel::refresh()
         QStringLiteral("--queryformat=%{name}\t%{evr}\t%{arch}\t%{repoid}\t%{downloadsize}\\n")
     });
     process->setProcessChannelMode(QProcess::SeparateChannels);
+    // dnf5 asks on stdin (e.g. key import); a background query must get EOF, not wait holding the lock.
+    process->setStandardInputFile(QProcess::nullDevice());
 
     qInfo() << "SYSTEM UPDATE CHECK START (read-only DNF5 repoquery)";
 

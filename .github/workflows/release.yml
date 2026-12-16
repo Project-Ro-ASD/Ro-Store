@@ -76,6 +76,9 @@ jobs:
       - name: Flatpak safety source regression checks
         run: python3 -m unittest discover -s tests/flatpak -p 'test_*.py' -v
 
+      - name: dnf5 processes read stdin from the null device
+        run: python3 -m unittest discover -s tests/process -p 'test_*.py' -v
+
       - name: Configure
         shell: bash
         run: |

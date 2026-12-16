@@ -424,6 +424,8 @@ void FedoraPackageModel::runQuery(const QString &name)
 
     process->setArguments(arguments);
     process->setProcessChannelMode(QProcess::SeparateChannels);
+    // dnf5 asks on stdin (e.g. key import); a background query must get EOF, not wait holding the lock.
+    process->setStandardInputFile(QProcess::nullDevice());
 
     connect(process, &QProcess::errorOccurred, this,
             [this, process](QProcess::ProcessError error) {
