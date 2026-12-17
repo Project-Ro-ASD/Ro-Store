@@ -40,6 +40,7 @@ qt_add_executable(ro-store
     src/Notifier.cpp
     src/CatalogModel.h
     src/CatalogModel.cpp
+    src/CatalogText.h
     src/FedoraPackageModel.h
     src/FedoraPackageModel.cpp
     src/UnifiedCatalogModel.h
@@ -353,6 +354,15 @@ if(BUILD_TESTING)
         RO_STORE_TEST_METAINFO_FILE="${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.metainfo.xml.in")
     target_link_libraries(ro-store-display-name-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME display-name COMMAND ro-store-display-name-test)
+
+    # Ro-ASD kataloğu metinleri sistem diline göre (uygulama adlandırma v1).
+    qt_add_executable(ro-store-catalog-text-test
+        tests/catalog/test_text.cpp
+        src/CatalogText.h
+    )
+    target_include_directories(ro-store-catalog-text-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ro-store-catalog-text-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME catalog-text COMMAND ro-store-catalog-text-test)
 
     qt_add_executable(ro-store-catalog-cache-test
         tests/catalog/test_cache.cpp
