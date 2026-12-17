@@ -33,6 +33,7 @@ qt_policy(SET QTP0004 NEW)
 
 qt_add_executable(ro-store
     src/main.cpp
+    src/AppDisplayName.h
     src/TrayController.h
     src/TrayController.cpp
     src/Notifier.h
@@ -340,6 +341,18 @@ if(BUILD_TESTING)
         RO_STORE_TEST_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/flatpak/fake_flatpak.py")
     target_link_libraries(ro-store-flatpak-backend-test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
     add_test(NAME flatpak-backend COMMAND ro-store-flatpak-backend-test)
+
+    # Kullanıcıya görünen ad: uygulama içi ad, masaüstü dosyası ve AppStream aynı.
+    qt_add_executable(ro-store-display-name-test
+        tests/app/test_display_name.cpp
+        src/AppDisplayName.h
+    )
+    target_include_directories(ro-store-display-name-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(ro-store-display-name-test PRIVATE
+        RO_STORE_TEST_DESKTOP_FILE="${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.desktop.in"
+        RO_STORE_TEST_METAINFO_FILE="${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/org.projectro.RoStore.metainfo.xml.in")
+    target_link_libraries(ro-store-display-name-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME display-name COMMAND ro-store-display-name-test)
 
     qt_add_executable(ro-store-catalog-cache-test
         tests/catalog/test_cache.cpp

@@ -21,7 +21,7 @@ ApplicationWindow {
     width: Kirigami.Units.gridUnit * 56
     height: Kirigami.Units.gridUnit * 36
     visible: true
-    title: "Ro-Store"
+    title: Application.displayName
     // QA modu (herhangi bir --qa-* bayrağı): dnf/flatpak/pkexec değişiklik işlemleri arka uçta
     // engellenir (src/QaMode.h). Engellenen her istek burada görünür iletiyle bildirilir.
     property bool qaMode: false

@@ -230,7 +230,7 @@ Item {
                   "İndirilen paketler çevrimdışı uygulama için hazırlanacak. " +
                   "Şimdi RPM KURULMAZ ve bilgisayar YENİDEN BAŞLATILMAZ; güncellemeler " +
                   "bilgisayar bir sonraki kez yeniden başlatıldığında kurulur. " +
-                  "İndirme miktarı Ro-Store'un bağımsız RPM önbelleğinden düşülmemiştir. " +
+                  "İndirme miktarı Uygulama Mağazası'nın bağımsız RPM önbelleğinden düşülmemiştir. " +
                   "Hazırlamayı onaylıyor musun?"
         }
     }
@@ -250,7 +250,7 @@ Item {
             text: "Sistem yeniden başlatıldı ve DNF5 bekleyen işlem işareti bulunamadı. " +
                   "Bu, güncellemenin başarılı olduğunu KANITLAMAZ. " +
                   "dnf5 offline log ve dnf5 history çıktısını kontrol ettiyseniz " +
-                  "yalnızca Ro-Store kurtarma kilidini kaldırmayı onaylayabilirsiniz. " +
+                  "yalnızca Uygulama Mağazası kurtarma kilidini kaldırmayı onaylayabilirsiniz. " +
                   "Bu işlem geçmişini geri almaz veya herhangi bir RPM kurmaz."
         }
     }
@@ -289,7 +289,7 @@ Item {
             wrapMode: Text.WordWrap
             text: "DNF5 tarafından önceden hazırlanmış sistem güncellemesi " +
                   "ve bu işleme ait indirilen DNF5 paket dosyaları temizlenecek. " +
-                  "Yeniden indirme gerekebilir. Ro-Store'un bağımsız RPM önbelleği " +
+                  "Yeniden indirme gerekebilir. Uygulama Mağazası'nın bağımsız RPM önbelleği " +
                   "ve şu anda kurulu paketler etkilenmez. " +
                   "Yalnızca temizleme sonucu DNF5 tarafından doğrulanırsa " +
                   "güvenlik kaydı kaldırılır. İptal etmeyi onaylıyor musun?"

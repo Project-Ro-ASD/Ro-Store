@@ -1,13 +1,17 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Ro-Store
+Name=Software Store
+Name[tr]=Uygulama Mağazası
 Comment=Browse and manage Ro-ASD applications
 Comment[tr]=Ro-ASD uygulamalarını bul, kur ve güncelle
 Exec=ro-store %U
 Icon=ro-store
 Terminal=false
 Categories=System;PackageManager;
+# Eski marka adı aramada bulunsun diye (Ro-ASD uygulama adlandırma v1).
+Keywords=Ro-Store;RoStore;Ro Store;software;applications;apps;install;update;package;
+Keywords[tr]=Ro-Store;RoStore;Ro Store;yazılım;uygulama;mağaza;kur;güncelle;paket;
 StartupNotify=true
 # Discover'ın yerine: appstream:// bağlantıları (Plasma menüsü, KRunner, Dolphin, web),
 # flatpak+https:// bağlantıları, yerel .rpm / .flatpakref / .flatpakrepo dosyaları.

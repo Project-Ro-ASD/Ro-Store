@@ -58,7 +58,7 @@ PackageTransactionManager::PackageTransactionManager(
       m_backend(new Dnf5Backend(this))
 {
     if (QFile::exists(journalPath())) {
-        activateRecoveryHold(QStringLiteral("Önceki Ro-Store işlemi kesin sonuç alınmadan sonlandı. Yeni paket işlemleri güvenlik amacıyla engellendi."));
+        activateRecoveryHold(QStringLiteral("Önceki Uygulama Mağazası işlemi kesin sonuç alınmadan sonlandı. Yeni paket işlemleri güvenlik amacıyla engellendi."));
         QTimer::singleShot(0, this, &PackageTransactionManager::recheckRecovery);
     }
     connect(
