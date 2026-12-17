@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.3.0
+Version:        1.4.0
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -58,7 +58,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.3.0.md
+%doc docs/releases/v1.4.0.md
 %doc docs/navigation/README.md
 %doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
@@ -78,6 +78,12 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Thu Dec 17 2026 Project Ro-ASD - 1.4.0-1
+- Show the name by system language: Software Store / Uygulama Mağazası; the
+  ro-store command, package and org.projectro.RoStore identifier are unchanged.
+- Pick Ro-ASD catalog names and texts by system language.
+- Give dnf5 processes an empty stdin so a prompt cannot hold the system lock;
+  time out history queries after 30 seconds.
 * Wed Dec 16 2026 Project Ro-ASD - 1.3.0-1
 - Take over Discover's duties: daily dnf and Flatpak update check with a tray icon,
   offline updates applied on any reboot with a result notification, Flatpak updates
