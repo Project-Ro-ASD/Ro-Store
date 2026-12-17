@@ -1,8 +1,10 @@
 #include "CatalogModel.h"
+#include "CatalogText.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkReply>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -491,7 +493,8 @@ bool CatalogModel::parseCatalog(const QByteArray &jsonData, const QUrl &catalogU
             continue;
         }
 
-        const QJsonObject obj = value.toObject();
+        // Ad ve metinler kullanıcının diline göre; çevirisi olmayan dilde İngilizce.
+        const QJsonObject obj = CatalogText::localized(value.toObject(), QLocale().uiLanguages());
 
         AppInfo app;
         app.id = obj.value("id").toString();
