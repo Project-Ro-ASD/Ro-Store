@@ -26,6 +26,11 @@
   </developer>
 
   <releases>
+    <release version="1.4.0" date="2026-12-17">
+      <description>
+        <p>Show the application name and the Ro-ASD catalog texts in the system language, and keep dnf from waiting for input in the background.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-16">
       <description>
         <p>Take over the duties of Discover: background update checks with a tray icon, offline updates applied on any reboot, Flatpak and firmware updates, and opening appstream links and package files.</p>
