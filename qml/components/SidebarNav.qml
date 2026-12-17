@@ -90,12 +90,12 @@ Rectangle {
             ColumnLayout {
                 spacing: 0
                 QQC2.Label {
-                    text: "Ro-Store"
+                    text: Application.displayName
                     font.bold: true
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.1
                 }
                 QQC2.Label {
-                    text: "Ro-ASD uygulama mağazası"
+                    text: "Ro-ASD"
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.85
                     color: nav.secondaryText
                     elide: Text.ElideRight

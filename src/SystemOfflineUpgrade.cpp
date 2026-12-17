@@ -263,7 +263,7 @@ SystemOfflineUpgrade::SystemOfflineUpgrade(QObject *parent) : QObject(parent)
             : QStringLiteral(
             "Tek DNF5 işlem planı çözüldü: %1 değişiklik, %2 kaldırma. "
             "Yaklaşık indirme: %3 MiB; %4 paketin boyutu belirsiz. "
-            "Bu toplam mevcut Ro-Store bağımsız RPM önbelleğini düşmez.")
+            "Bu toplam Uygulama Mağazası'nın mevcut bağımsız RPM önbelleğini düşmez.")
             .arg(items.size()).arg(removals)
             .arg(QString::number(bytes / 1048576.0, 'f', 1)).arg(unknownBytes);
         qInfo() << "SYSTEM OFFLINE GOAL READY:" << items.size()
@@ -834,7 +834,7 @@ void SystemOfflineUpgrade::discardPreparedOffline()
                 }
                 if (!QFile::remove(journalPath())) {
                     m_outcomeUnknown = true;
-                    m_message = QStringLiteral("DNF5 dosyaları temizlendi ama Ro-Store "
+                    m_message = QStringLiteral("DNF5 dosyaları temizlendi ama Uygulama Mağazası "
                                               "güvenlik kaydı silinemedi.");
                     emit changed();
                     return;

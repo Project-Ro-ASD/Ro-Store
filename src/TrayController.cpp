@@ -11,8 +11,8 @@ TrayController::TrayController(QObject *parent) : QObject(parent)
         return;
 
     m_menu = new QMenu();
-    QAction *openAction = m_menu->addAction(QStringLiteral("Ro-Store'u aç"));
-    m_quitAction = m_menu->addAction(QStringLiteral("Ro-Store'dan çık"));
+    QAction *openAction = m_menu->addAction(QStringLiteral("Uygulama Mağazası'nı aç"));
+    m_quitAction = m_menu->addAction(QStringLiteral("Uygulama Mağazası'ndan çık"));
 
     connect(openAction, &QAction::triggered, this, &TrayController::showRequested);
     connect(m_quitAction, &QAction::triggered, this, &TrayController::quitRequested);
@@ -22,7 +22,7 @@ TrayController::TrayController(QObject *parent) : QObject(parent)
     if (icon.isNull())
         icon = QIcon::fromTheme(QStringLiteral("system-software-install"));
     m_tray->setIcon(icon);
-    m_tray->setToolTip(QStringLiteral("Ro-Store"));
+    m_tray->setToolTip(QGuiApplication::applicationDisplayName());
     m_tray->setContextMenu(m_menu);
     connect(m_tray, &QSystemTrayIcon::activated, this,
         [this](QSystemTrayIcon::ActivationReason reason) {
@@ -49,7 +49,8 @@ void TrayController::setBusy(bool busy)
         return;
     m_busy = busy;
     if (m_tray)
-        m_tray->setToolTip(busy ? QStringLiteral("Ro-Store — paket işlemi sürüyor")
-                                : QStringLiteral("Ro-Store"));
+        m_tray->setToolTip(busy ? QGuiApplication::applicationDisplayName()
+                                      + QStringLiteral(" — paket işlemi sürüyor")
+                                : QGuiApplication::applicationDisplayName());
     emit busyChanged();
 }

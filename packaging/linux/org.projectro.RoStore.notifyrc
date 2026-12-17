@@ -1,6 +1,9 @@
 [Global]
 IconName=ro-store
-Comment=Ro-Store
+Name=Software Store
+Name[tr]=Uygulama Mağazası
+Comment=Software Store
+Comment[tr]=Uygulama Mağazası
 DesktopEntry=org.projectro.RoStore
 
 [Event/guncellemeVar]
@@ -20,7 +23,7 @@ Action=Popup
 
 [Event/arkaPlanda]
 Name=Tepside çalışıyor
-Comment=Pencere kapatıldığında Ro-Store'un tepside kaldığını bildirir
+Comment=Pencere kapatıldığında Uygulama Mağazası'nın tepside kaldığını bildirir
 Action=Popup
 
 [Event/yenidenBaslatmaGerekli]

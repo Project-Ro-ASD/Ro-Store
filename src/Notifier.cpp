@@ -90,7 +90,7 @@ void Notifier::backgrounded(bool busy)
 
     KNotification *n = create(QStringLiteral("arkaPlanda"), false);
     n->setTitle(busy ? QStringLiteral("Paket işlemi arka planda sürüyor")
-                     : QStringLiteral("Ro-Store tepside çalışıyor"));
+                     : QStringLiteral("Uygulama Mağazası tepside çalışıyor"));
     n->setText(busy ? QStringLiteral("Bittiğinde haber verilecek.")
                     : QStringLiteral("Güncellemeler denetlenmeye devam edecek."));
     n->setUrgency(KNotification::LowUrgency);
@@ -151,7 +151,7 @@ bool Notifier::updatesAvailable(int count)
     }
     m_updates->setTitle(count == 1 ? QStringLiteral("1 güncelleme var")
                                    : QStringLiteral("%1 güncelleme var").arg(count));
-    m_updates->setText(QStringLiteral("Kurmak için Ro-Store'u açın."));
+    m_updates->setText(QStringLiteral("Kurmak için Uygulama Mağazası'nı açın."));
     m_updates->sendEvent();
     return true;
 }
@@ -163,7 +163,7 @@ void Notifier::offlineUpdateFinished(bool success)
     n->setTitle(success ? QStringLiteral("Güncellemeler kuruldu")
                         : QStringLiteral("Güncellemeler kurulamadı"));
     n->setText(success ? QString()
-                       : QStringLiteral("Sistem değiştirilmedi. Ayrıntılar Ro-Store'da."));
+                       : QStringLiteral("Sistem değiştirilmedi. Ayrıntılar Uygulama Mağazası'nda."));
     n->setUrgency(success ? KNotification::LowUrgency : KNotification::NormalUrgency);
     addOpenAction(n, QStringLiteral("Ayrıntılar"), QStringLiteral("updates"));
     n->sendEvent();

@@ -21,6 +21,7 @@
 #include <QDBusMessage>
 #include <QProcess>
 
+#include "AppDisplayName.h"
 #include "TrayController.h"
 #include "Notifier.h"
 #include "OfflineOutcome.h"
@@ -177,6 +178,7 @@ int runUpdateCheck(int argc, char *argv[])
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     QGuiApplication::setDesktopFileName(kDesktopId);
+    QGuiApplication::setApplicationDisplayName(AppDisplayName::current());
 
     // Ro-Store kapanırken bizi başlattıysa D-Bus adını bırakması birkaç saniye sürebilir.
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -214,6 +216,9 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     // Bildirimlerin ve pencerenin doğru uygulamaya (desktop-entry / Wayland app_id) bağlanması için.
     QGuiApplication::setDesktopFileName(kDesktopId);
+    // Kullanıcıya görünen ad sistem diline göre (Uygulama Mağazası / Software Store);
+    // pencere başlığı ve kenar çubuğu Application.displayName ile bunu gösterir.
+    QGuiApplication::setApplicationDisplayName(AppDisplayName::current());
     const QStringList args = app.arguments();
     const int qaIndex = args.indexOf(QStringLiteral("--qa-image-check"));
     if (qaIndex >= 0) {

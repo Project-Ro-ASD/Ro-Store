@@ -626,7 +626,7 @@ void SourceManager::executeRoAsdAction()
     if (!QFileInfo::exists(helperPath)) {
         setRepositoryActionError(
             QStringLiteral(
-                "Ro-Store repository yardımcısı "
+                "Uygulama Mağazası'nın repository yardımcısı "
                 "sistemde kurulu değil."
             )
         );
