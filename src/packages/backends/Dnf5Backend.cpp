@@ -2216,7 +2216,7 @@ void Dnf5Backend::resetTransaction()
 }
 
 
-void Dnf5Backend::cancelTransaction()
+void Dnf5Backend::cancelTransaction(int timeoutMs)
 {
     if (!sessionOpen()) {
         emit transactionCancelFinished(
@@ -2249,7 +2249,7 @@ void Dnf5Backend::cancelTransaction()
 
     // Cancellation may wait while the daemon holds its transaction lock.
     // A missing reply never proves that the RPM operation stopped.
-    goal.setTimeout(120000);
+    goal.setTimeout(timeoutMs);
 
     qInfo()
         << "DNF5 CANCEL REQUEST";
