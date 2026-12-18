@@ -174,6 +174,13 @@ QCollator &turkishCollator()
 
 } // namespace
 
+// Yalnız Flathub'da bulunan uygulama: ana katalogda (Ro-ASD + Fedora) gösterilmez, yalnız
+// Flathub bölümünde. Hem RPM hem Flathub'da olan uygulama tek kayıttır ve RPM'i öndedir.
+static bool flathubOnly(const QStringList &sources)
+{
+    return sources.size() == 1 && sources.first() == QLatin1String("flathub");
+}
+
 QString UnifiedCatalogModel::mapCategory(const QStringList &rawTokens, QString *subcategory)
 {
     if (subcategory)
@@ -311,8 +318,11 @@ void UnifiedCatalogModel::setSourceFilter(const QString &source)
 {
     if (m_source == source)
         return;
+    const bool sectionChanged = (m_source == QLatin1String("flathub")) != (source == QLatin1String("flathub"));
     m_source = source;
     emit sourceFilterChanged();
+    if (sectionChanged)
+        emit categoriesChanged();
     applyView();
 }
 
@@ -475,6 +485,10 @@ void UnifiedCatalogModel::rebuild()
 
     m_categoryCounts.clear();
     m_subCounts.clear();
+    m_flathubCategoryCounts.clear();
+    m_flathubSubCounts.clear();
+    m_mainCount = 0;
+    m_flathubCount = 0;
     QHash<QString, int> perSource;
     for (int i = 0; i < merged.size(); ++i) {
         App &app = merged[i];
@@ -485,10 +499,21 @@ void UnifiedCatalogModel::rebuild()
         app.searchBlob = (app.name + QLatin1Char('\n') + app.summary + QLatin1Char('\n')
                           + app.developer + QLatin1Char('\n') + app.roPackage + QLatin1Char('\n')
                           + app.rpmPackage + QLatin1Char('\n') + app.id).toLower();
+        const bool inMain = !flathubOnly(app.sources);
+        const bool inFlathub = app.sources.contains(QLatin1String("flathub"));
+        m_mainCount += inMain ? 1 : 0;
+        m_flathubCount += inFlathub ? 1 : 0;
         if (!app.category.isEmpty()) {
-            ++m_categoryCounts[app.category];
-            if (!app.subcategory.isEmpty())
-                ++m_subCounts[app.category][app.subcategory];
+            if (inMain) {
+                ++m_categoryCounts[app.category];
+                if (!app.subcategory.isEmpty())
+                    ++m_subCounts[app.category][app.subcategory];
+            }
+            if (inFlathub) {
+                ++m_flathubCategoryCounts[app.category];
+                if (!app.subcategory.isEmpty())
+                    ++m_flathubSubCounts[app.category][app.subcategory];
+            }
         }
         for (const QString &source : std::as_const(app.sources))
             ++perSource[source];
@@ -515,6 +540,7 @@ void UnifiedCatalogModel::rebuild()
         app.installed = isInstalled(app);
     }
     emit catalogChanged();
+    emit categoriesChanged();
     applyView();
 }
 
@@ -562,8 +588,24 @@ void UnifiedCatalogModel::refreshInstalledFlags()
     }
 }
 
+QVariantList UnifiedCatalogModel::categoryList() const
+{
+    const bool flathub = flathubSection();
+    QVariantList list;
+    for (const QVariant &value : m_categoryList) {
+        QVariantMap row = value.toMap();
+        const QString key = row.value(QStringLiteral("key")).toString();
+        row.insert(QStringLiteral("count"),
+                   flathub ? m_flathubCategoryCounts.value(key) : m_categoryCounts.value(key));
+        list.append(row);
+    }
+    return list;
+}
+
 bool UnifiedCatalogModel::matches(const App &app) const
 {
+    if (flathubSection() ? !app.sources.contains(QLatin1String("flathub")) : flathubOnly(app.sources))
+        return false;
     const bool searching = !m_search.isEmpty();
     if (!searching && !m_category.isEmpty() && app.category != m_category)
         return false;
@@ -584,9 +626,17 @@ void UnifiedCatalogModel::applyView()
 {
     QVector<int> next;
     next.reserve(m_all.size());
-    for (int i = 0; i < m_all.size(); ++i)
-        if (matches(m_all.at(i)))
+    int flathubMatches = 0;
+    const bool countFlathub = !m_search.isEmpty() && !flathubSection();
+    for (int i = 0; i < m_all.size(); ++i) {
+        const App &app = m_all.at(i);
+        if (matches(app))
             next.append(i);
+        else if (countFlathub && flathubOnly(app.sources)
+                 && app.searchBlob.contains(m_search, Qt::CaseInsensitive)
+                 && (!m_openSourceOnly || app.openSource) && (!m_hideInstalled || !app.installed))
+            ++flathubMatches;
+    }
 
     QCollator &collator = turkishCollator();
     const auto byName = [&](int a, int b) {
@@ -594,9 +644,24 @@ void UnifiedCatalogModel::applyView()
     };
     if (!m_search.isEmpty()) {
         const QString needle = m_search.toLower();
+        // Sıra: Ro-ASD kaynağı, kurulu, birden çok kaynakta bulunan (Fedora + Flathub: yaygın
+        // uygulama; Türkçe adı aranan sözcüğü içermese de kimliği içerir), tam ad eşleşmesi,
+        // adın başında eşleşme, sonra zengin üst veri.
         std::stable_sort(next.begin(), next.end(), [&](int a, int b) {
             const App &x = m_all.at(a);
             const App &y = m_all.at(b);
+            const bool xr = x.sources.contains(QLatin1String("roasd"));
+            const bool yr = y.sources.contains(QLatin1String("roasd"));
+            if (xr != yr)
+                return xr;
+            if (x.installed != y.installed)
+                return x.installed;
+            if (x.sources.size() != y.sources.size())
+                return x.sources.size() > y.sources.size();
+            const bool xe = x.nameKey == needle;
+            const bool ye = y.nameKey == needle;
+            if (xe != ye)
+                return xe;
             const bool xs = x.nameKey.startsWith(needle);
             const bool ys = y.nameKey.startsWith(needle);
             if (xs != ys)
@@ -630,8 +695,9 @@ void UnifiedCatalogModel::applyView()
     beginResetModel();
     m_view = next;
     endResetModel();
-    if (m_lastCount != m_view.size()) {
+    if (m_lastCount != m_view.size() || m_flathubMatchCount != flathubMatches) {
         m_lastCount = m_view.size();
+        m_flathubMatchCount = flathubMatches;
         emit countChanged();
     }
 }
@@ -692,13 +758,13 @@ QVariantMap UnifiedCatalogModel::get(int row) const
 int UnifiedCatalogModel::categoryCount(const QString &category) const
 {
     if (category.isEmpty())
-        return m_all.size();
-    return m_categoryCounts.value(category);
+        return flathubSection() ? m_flathubCount : m_mainCount;
+    return (flathubSection() ? m_flathubCategoryCounts : m_categoryCounts).value(category);
 }
 
 QVariantList UnifiedCatalogModel::subcategories(const QString &category, int limit) const
 {
-    const auto counts = m_subCounts.value(category);
+    const auto counts = (flathubSection() ? m_flathubSubCounts : m_subCounts).value(category);
     QVector<QPair<QString, int>> rows;
     for (auto it = counts.cbegin(); it != counts.cend(); ++it)
         rows.append(qMakePair(it.key(), it.value()));
@@ -719,9 +785,15 @@ QVariantList UnifiedCatalogModel::subcategories(const QString &category, int lim
 QStringList UnifiedCatalogModel::sampleIcons(const QString &category, int limit) const
 {
     QVector<int> rows;
-    for (int i = 0; i < m_all.size(); ++i)
-        if (m_all.at(i).category == category && !m_all.at(i).iconUrl.isEmpty())
-            rows.append(i);
+    const bool flathub = flathubSection();
+    for (int i = 0; i < m_all.size(); ++i) {
+        const App &app = m_all.at(i);
+        if (app.category != category || app.iconUrl.isEmpty())
+            continue;
+        if (flathub ? !app.sources.contains(QLatin1String("flathub")) : flathubOnly(app.sources))
+            continue;
+        rows.append(i);
+    }
     std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) {
         if (m_all.at(a).score != m_all.at(b).score)
             return m_all.at(a).score > m_all.at(b).score;
@@ -769,7 +841,8 @@ QVariantList UnifiedCatalogModel::recent(int limit) const
 {
     QVector<int> rows;
     for (int i = 0; i < m_all.size(); ++i)
-        if (!m_all.at(i).date.isEmpty() && !m_all.at(i).iconUrl.isEmpty())
+        if (!m_all.at(i).date.isEmpty() && !m_all.at(i).iconUrl.isEmpty()
+            && !flathubOnly(m_all.at(i).sources))
             rows.append(i);
     std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) {
         if (m_all.at(a).date != m_all.at(b).date)
@@ -803,7 +876,7 @@ QVariantList UnifiedCatalogModel::recommendations(const QString &category, int l
     QVector<int> rows;
     for (int i = 0; i < m_all.size(); ++i) {
         const App &app = m_all.at(i);
-        if (app.installed || app.iconUrl.isEmpty())
+        if (app.installed || app.iconUrl.isEmpty() || flathubOnly(app.sources))
             continue;
         if (!category.isEmpty() && app.category != category)
             continue;

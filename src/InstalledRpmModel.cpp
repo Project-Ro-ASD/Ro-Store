@@ -1,12 +1,16 @@
 #include "InstalledRpmModel.h"
 
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QTimer>
 #include <algorithm>
 
 #ifdef RO_STORE_HAS_APPSTREAM
 #include <AppStreamQt/pool.h>
 #include <AppStreamQt/component.h>
+#include <AppStreamQt/launchable.h>
 #include "AppStreamPoolGuard.h"
+#include "AppStreamHelpers.h"
 #endif
 
 InstalledRpmModel::InstalledRpmModel(QObject *parent) : QObject(parent)
@@ -14,29 +18,94 @@ InstalledRpmModel::InstalledRpmModel(QObject *parent) : QObject(parent)
 #ifdef RO_STORE_HAS_APPSTREAM
     auto *pool = AppStreamPoolGuard::createPool(this);
     pool->setFlags(AppStream::Pool::Flags(AppStream::Pool::FlagLoadOsCatalog)
-                   | AppStream::Pool::FlagLoadOsMetainfo);
+                   | AppStream::Pool::FlagLoadOsMetainfo
+                   | AppStream::Pool::FlagLoadOsDesktopFiles);
     connect(pool, &AppStream::Pool::loadFinished, this, [this, pool](bool success) {
         if (!success) return;
+        // Paket adı yalnız depo kataloğunda (libdnf5-plugin-appstream / appstream-data) olur.
+        // Katalog yoksa ya da uygulama orada değilse sahibi .desktop dosyasından bulunur.
+        QHash<QString, QStringList> byDesktopFile;
         for (const auto &component : pool->components()) {
             if (component.kind() != AppStream::Component::KindDesktopApp) continue;
             const QString title = component.name().trimmed();
             QString appId = component.id().trimmed();
             if (appId.endsWith(QStringLiteral(".desktop")))
                 appId.chop(8);
+            const QString icon = AppStreamHelpers::appStreamIconSource(component);
+            if (component.packageNames().isEmpty()) {
+                const QStringList desktops = component.launchable(AppStream::Launchable::KindDesktopId).entries();
+                for (const QString &desktop : desktops) {
+                    const QString path = QStringLiteral("/usr/share/applications/") + desktop;
+                    if (!desktop.contains(QLatin1Char('/')) && QFileInfo::exists(path))
+                        byDesktopFile.insert(path, {title, appId, icon});
+                }
+            }
             for (const QString &name : component.packageNames()) {
                 if (name.isEmpty()) continue;
                 if (!m_applicationNames.contains(name))
                     m_applicationNames.insert(name, title.isEmpty() ? name : title);
                 if (!appId.isEmpty() && !m_applicationIds[name].contains(appId))
                     m_applicationIds[name].append(appId);
+                if (!icon.isEmpty() && !m_applicationIcons.contains(name))
+                    m_applicationIcons.insert(name, icon);
             }
         }
         m_applicationMetadataReady = !m_applicationNames.isEmpty();
         annotateApplications();
         emit changed();
+        if (!byDesktopFile.isEmpty())
+            resolveDesktopOwners(byDesktopFile);
     });
     pool->loadAsync();
 #endif
+}
+
+void InstalledRpmModel::resolveDesktopOwners(const QHash<QString, QStringList> &byDesktopFile)
+{
+    const QStringList paths = byDesktopFile.keys();
+    auto *process = new QProcess(this);
+    process->setProgram(QStringLiteral("/usr/bin/rpm"));
+    process->setArguments(QStringList{QStringLiteral("--query"), QStringLiteral("--file"),
+                                      QStringLiteral("--queryformat"), QStringLiteral("%{NAME}\\n"),
+                                      QStringLiteral("--")} + paths);
+    process->setStandardInputFile(QProcess::nullDevice());
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            [this, process, paths, byDesktopFile](int, QProcess::ExitStatus status) {
+        process->deleteLater();
+        if (status != QProcess::NormalExit)
+            return;
+        // rpm -qf her dosya için bir satır yazar (sahipsizse "file … is not owned …").
+        const QStringList lines = QString::fromUtf8(process->readAllStandardOutput())
+                                      .split(QLatin1Char('\n'));
+        static const QRegularExpression packageName(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._+-]*$"));
+        bool added = false;
+        for (int i = 0; i < paths.size() && i < lines.size(); ++i) {
+            const QString name = lines.at(i).trimmed();
+            if (!packageName.match(name).hasMatch())
+                continue;
+            const QStringList info = byDesktopFile.value(paths.at(i));
+            const QString title = info.value(0);
+            const QString appId = info.value(1);
+            const QString icon = info.value(2);
+            if (!icon.isEmpty() && !m_applicationIcons.contains(name))
+                m_applicationIcons.insert(name, icon);
+            if (!m_applicationNames.contains(name)) {
+                m_applicationNames.insert(name, title.isEmpty() ? name : title);
+                added = true;
+            }
+            if (!appId.isEmpty() && !m_applicationIds[name].contains(appId))
+                m_applicationIds[name].append(appId);
+        }
+        if (!added)
+            return;
+        m_applicationMetadataReady = true;
+        annotateApplications();
+        emit changed();
+    });
+    QTimer::singleShot(30000, process, [process] {
+        if (process->state() != QProcess::NotRunning) process->kill();
+    });
+    process->start();
 }
 
 void InstalledRpmModel::annotateApplications()
@@ -48,6 +117,7 @@ void InstalledRpmModel::annotateApplications()
         row.insert(QStringLiteral("isApplication"), it != m_applicationNames.cend());
         row.insert(QStringLiteral("displayName"), it == m_applicationNames.cend() ? name : it.value());
         row.insert(QStringLiteral("appIds"), m_applicationIds.value(name));
+        row.insert(QStringLiteral("iconUrl"), m_applicationIcons.value(name));
         value = row;
     }
 }

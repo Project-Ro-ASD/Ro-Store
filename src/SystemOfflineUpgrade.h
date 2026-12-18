@@ -69,6 +69,9 @@ private:
     void fail(const QString &message);
     void releaseLock();
     void verifyOfflineStatus();
+    // Hazırlık sürerken iptal istendi: dnf5 iptali indirme bitince işlediğinden hazırlık
+    // tamamlanabilir; o zaman hazırlanan işlem zamanlanmaz, silinir.
+    bool m_cancelAfterStaging = false;
     void beginOfflineStage();
     void beginConfirmedReboot();
     QString journalPath() const;

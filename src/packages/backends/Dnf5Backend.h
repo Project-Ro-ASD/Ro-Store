@@ -76,7 +76,9 @@ public:
     );
 
     void resetTransaction();
-    void cancelTransaction();
+    // timeoutMs: dnf5daemon (5.4) Goal.cancel'ı süren do_transaction bitene kadar yanıtlamaz;
+    // yalnız indirme aşamasında çağıran bu süreyi indirme kadar uzun verir.
+    void cancelTransaction(int timeoutMs = 120000);
 
 signals:
     void systemUpdatesResolved(QVariantList resolvedItems, qulonglong totalDownloadBytes);

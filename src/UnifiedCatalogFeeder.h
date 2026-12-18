@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QHash>
 #include <QTimer>
 
 #include "CatalogModel.h"
@@ -28,6 +29,7 @@ class UnifiedCatalogFeeder : public QObject
 
 public:
     explicit UnifiedCatalogFeeder(QObject *parent = nullptr);
+    ~UnifiedCatalogFeeder() override;
 
     UnifiedCatalogModel *target() const { return m_target; }
     void setTarget(UnifiedCatalogModel *model);
@@ -61,6 +63,23 @@ private:
     void syncFlathub();
     void syncInstalled();
     void requestFlathubCatalog();
+    // Flathub AppStream verisi: yoksa ya da bir günden eskiyse tazeletir, sonra okur.
+    void ensureFlathubMetadata();
+    void loadFlathubMetadata();
+    struct FlathubMeta {
+        QString name;
+        QString summary;
+        QString description;
+        QString developer;
+        QString iconUrl;
+        QStringList categories;
+        int screenshotCount = 0;
+        bool openSource = false;
+    };
+    QHash<QString, FlathubMeta> m_flathubMeta;
+    QString m_flathubMetaFile;          // okunan AppStream dosyası (değişirse yeniden okunur)
+    bool m_flathubMetaLoading = false;
+    bool m_appstreamRefreshRequested = false;
     void loadQaSample();
 
     QPointer<UnifiedCatalogModel> m_target;

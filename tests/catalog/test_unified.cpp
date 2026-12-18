@@ -135,11 +135,12 @@ private slots:
         UnifiedCatalogModel model;
         UnifiedEntry a = entry("a.One", "Bir", {"Game", "ActionGame"}, "bir");
         a.openSource = true;
-        UnifiedEntry b = entry("b.Two", "Iki", {"Game", "StrategyGame"});
+        UnifiedEntry b = entry("b.Two", "Iki", {"Game", "StrategyGame"}, "iki");
         UnifiedEntry c = entry("c.Three", "Uc", {"Office"}, "uc");
         c.summary = "Metin yazma aracı";
         model.setSourceEntries("fedora", {a, c});
-        model.setSourceEntries("flathub", {b});
+        // Yalnız Flathub'daki uygulamalar ana katalogda yok (flathubHasItsOwnSection).
+        model.setSourceEntries("roasd", {b});
         QSignalSpy countSpy(&model, &UnifiedCatalogModel::countChanged);
 
         model.setCategory("oyun");
@@ -247,6 +248,21 @@ private slots:
         QCOMPARE(names(model), (QStringList{"Kate", "Editor"}));
     }
 
+    void searchPrefersAppInSeveralSources()
+    {
+        // "calculator": Türkçe adı aranan sözcüğü içermeyen ama Fedora + Flathub'da bulunan
+        // yaygın uygulama, yalnız Flathub'da bulunan aynı adlı uygulamadan önce gelir.
+        UnifiedCatalogModel model;
+        UnifiedEntry gnome = entry("org.gnome.Calculator", "Hesap Makinesi", {"Utility"}, "gnome-calculator");
+        gnome.summary = "Calculator";
+        UnifiedEntry gnomeFlathub = entry("org.gnome.Calculator", "Calculator", {"Utility"});
+        UnifiedEntry other = entry("com.example.Calculator", "Calculator", {"Utility"});
+        model.setSourceEntries("fedora", {gnome});
+        model.setSourceEntries("flathub", {other, gnomeFlathub});
+        model.setSearchText("calculator");
+        QCOMPARE(names(model).first(), QString("Hesap Makinesi"));
+    }
+
     void shelvesHelpers()
     {
         UnifiedCatalogModel model;
@@ -274,6 +290,38 @@ private slots:
         QCOMPARE(model.sampleIcons("oyun", 4), QStringList{"https://e.org/g.png"});
     }
 
+    void flathubHasItsOwnSection()
+    {
+        // Kullanıcı kararı (2026-12-18): öncelik RPM'de; Flathub yalnız kendi bölümünde.
+        UnifiedCatalogModel model;
+        UnifiedEntry gimp = entry("org.gimp.GIMP", "GIMP", {"Graphics"}, "gimp");
+        UnifiedEntry gimpFlathub = entry("org.gimp.GIMP", "GIMP", {"Graphics"});
+        UnifiedEntry flatseal = entry("com.github.tchx84.Flatseal", "Flatseal", {"Utility"});
+        flatseal.summary = "gimp izinleri";   // aramada Flathub eşleşmesi
+        model.setSourceEntries("fedora", {gimp});
+        model.setSourceEntries("flathub", {gimpFlathub, flatseal});
+
+        // Ana katalog: yalnız RPM'i olanlar; ikisinde de olan uygulamanın kaynağı RPM.
+        QCOMPARE(model.mainCount(), 1);
+        QCOMPARE(model.flathubCount(), 2);
+        QCOMPARE(names(model), (QStringList{"GIMP"}));
+        QCOMPARE(model.get(0).value("primarySource").toString(), QString("fedora"));
+        QCOMPARE(model.categoryCount("sistem"), 0);
+
+        // Arama: RPM sonuçları listede, yalnız Flathub'dakiler ayrı sayılır.
+        model.setSearchText("gimp");
+        QCOMPARE(names(model), (QStringList{"GIMP"}));
+        QCOMPARE(model.flathubMatchCount(), 1);
+
+        // Flathub bölümü: Flathub'da bulunan her uygulama, kendi kategori sayılarıyla.
+        model.setSearchText("");
+        model.setSourceFilter("flathub");
+        QVERIFY(model.flathubSection());
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.categoryCount("sistem"), 1);
+        QCOMPARE(model.flathubMatchCount(), 0);
+    }
+
     void largeCatalogIsFast()
     {
         UnifiedCatalogModel model;
@@ -283,7 +331,7 @@ private slots:
                               {i % 2 ? "Game" : "Utility"}));
         QElapsedTimer timer;
         timer.start();
-        model.setSourceEntries("flathub", many);
+        model.setSourceEntries("fedora", many);
         QVERIFY2(timer.elapsed() < 3000, "20 bin kayıt makul sürede kurulmalı");
         QCOMPARE(model.totalCount(), 20000);
         model.setCategory("oyun");

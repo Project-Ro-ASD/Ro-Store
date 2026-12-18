@@ -78,23 +78,23 @@ class FlatpakSafetyGuards(unittest.TestCase):
         # izinler okunduktan sonra açılır (actionAllowed tek kapı).
         self.assertRegex(
             detail,
-            r'action === "install"\) return userFlathub && installable && permissionsReady\b')
+            r'action === "install"\) return flathubApp && installable && permissionsReady\b')
         self.assertIn('enabled: !page.blocked && page.permissionsReady', detail)
 
     def test_system_scope_allows_only_removal_and_updates(self):
-        # 1.3.0 politikası (Discover'ın yerine geçiş, kullanıcı kararı 2026-12-16): sistem
-        # kapsamında yalnız kaldırma ve güncelleme; flatpak sistem yardımcısı Polkit ile yetki
-        # ister. Sistem kapsamında kurma, depo ekleme ve .flatpakref kurulumu yoktur.
+        # 1.4.1 politikası: Ro-ASD Flathub'ı sistem kapsamında açık getirir (kullanıcı kararı
+        # 2026-12-18). Sistem kapsamında kurma (yalnız açık Flathub'dan), kaldırma ve güncelleme;
+        # flatpak sistem yardımcısı Polkit ile yetki ister. Depo ekleme ve .flatpakref kullanıcıda.
         start = method("startMutation").split("void FlatpakManager::install", 1)[0]
         system = re.search(r"static const QStringList systemKinds = \{(.*?)\};", start, re.S)
         self.assertIsNotNone(system)
         self.assertEqual(set(re.findall(r'QStringLiteral\("([a-z-]+)"\)', system.group(1))),
-                         {"uninstall", "update", "update-all", "remove-unused"})
+                         {"install", "uninstall", "update", "update-all", "remove-unused"})
         self.assertIn('(scope == QStringLiteral("user") ? userKinds : systemKinds).contains(kind)', start)
         # Kapsam/işlem denetimi kilit ve günlükten önce: reddedilen işlem iz bırakmaz.
         self.assertLess(start.index(".contains(kind)"), start.index("if (!acquireLock())"))
         install = method("install").split("void FlatpakManager::uninstall", 1)[0]
-        self.assertIn('scope != QStringLiteral("user") || remote != QStringLiteral("flathub")', install)
+        self.assertIn('remote != QStringLiteral("flathub") || scope.isEmpty() || scope != flathubScope()', install)
         uninstall = method("uninstall").split("void FlatpakManager::update", 1)[0]
         self.assertIn("isInstalled(scope, id)", uninstall)
         # Sistem kapsamında --noninteractive verilmez: Polkit parola sorusu kapanmamalı.

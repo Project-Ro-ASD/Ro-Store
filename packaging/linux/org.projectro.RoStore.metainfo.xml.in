@@ -26,6 +26,11 @@
   </developer>
 
   <releases>
+    <release version="1.4.1" date="2026-12-18">
+      <description>
+        <p>Fix an empty application catalog, install without a password prompt for each package, search in all sources, and install from a system-wide Flathub.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-17">
       <description>
         <p>Show the application name and the Ro-ASD catalog texts in the system language, and keep dnf from waiting for input in the background.</p>

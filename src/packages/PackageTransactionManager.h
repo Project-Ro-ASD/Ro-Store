@@ -16,6 +16,10 @@
 
 class Dnf5Backend;
 
+// Bu boyuta kadar indirmeler dnf5daemon ile yapılır (parolasız, ama indirme sürerken
+// iptal edilemez); daha büyükleri Ro-Store'un iptal edilebilir indiricisiyle.
+inline constexpr qulonglong kDaemonDownloadLimitBytes = 100ull * 1024 * 1024;
+
 class PackageTransactionManager : public QObject
 {
     Q_OBJECT

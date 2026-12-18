@@ -74,6 +74,14 @@ public:
     // Resolves the channel pointer on packages.ro-asd.org and loads the catalog of the
     // snapshot DNF sees for this channel and architecture.
     Q_INVOKABLE void loadChannel(const QString &channel);
+    // Sistemde açık en yeni Ro-ASD kanalı (dev > beta > stable): kurulumda dnf o kanaldaki
+    // sürümü seçer, katalog da aynı kanaldan okunur. Açık kanal yoksa "beta".
+    Q_INVOKABLE QString preferredChannel() const;
+    // .repo dosya içeriklerinden açık Ro-ASD kanalını seçer (test edilebilir saf işlev).
+    // overrideFileContents: /etc/dnf/repos.override.d (dnf5 config-manager setopt); yalnız
+    // yazdığı anahtarları değiştirir ve depo dosyalarından sonra uygulanır.
+    static QString preferredChannelFromRepos(const QStringList &repoFileContents,
+                                             const QStringList &overrideFileContents = {});
 
     // Both follow the installed Fedora release (os-release VERSION_ID), as the
     // ro-asd-repos mirrorlist does through $releasever.

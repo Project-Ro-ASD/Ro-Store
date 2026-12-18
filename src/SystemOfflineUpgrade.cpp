@@ -29,6 +29,8 @@ constexpr auto kDnfService = "org.rpm.dnf.v0";
 constexpr auto kDnfRoot = "/org/rpm/dnf/v0";
 constexpr auto kSessionManager = "org.rpm.dnf.v0.SessionManager";
 constexpr auto kOfflineInterface = "org.rpm.dnf.v0.Offline";
+// Polkit onayı isteyebilen çağrılar: kullanıcı parolayı girene kadar bekle.
+constexpr int kInteractiveTimeoutMs = 15 * 60 * 1000;
 
 void closeOfflineSession(const QString &path)
 {
@@ -142,6 +144,8 @@ void clean(QObject *owner, std::function<void(const QString &)> callback)
             callback(QStringLiteral("DNF5 çevrimdışı arayüzü açılamadı."));
             return;
         }
+        // Polkit parola penceresi açık kalabilir: varsayılan 25 sn yanıt süresi yetmez.
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("clean_with_options"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), owner);
@@ -183,6 +187,7 @@ void scheduleForNextBoot(QObject *owner, std::function<void(const QString &)> ca
         const QString path = session.value().path();
         QDBusInterface offline(QString::fromLatin1(kDnfService), path,
             QString::fromLatin1(kOfflineInterface), QDBusConnection::systemBus());
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("schedule_for_next_boot"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), owner);
@@ -476,6 +481,7 @@ void SystemOfflineUpgrade::stageOffline()
 
 void SystemOfflineUpgrade::beginOfflineStage()
 {
+    m_cancelAfterStaging = false;
     if (!m_ready || m_unsafePlan || !m_busy || m_preparing || m_preflightRunning
         || m_outcomeUnknown || !m_locked)
         return;
@@ -551,6 +557,12 @@ void SystemOfflineUpgrade::verifyOfflineStatus()
         // Keep the safety journal until post-boot recovery review.
         releaseLock();
         emit changed();
+        if (m_cancelAfterStaging) {
+            // Kullanıcı hazırlığı iptal etmişti: hazırlanan işlem zamanlanmaz, silinir.
+            m_cancelAfterStaging = false;
+            discardPreparedOffline();
+            return;
+        }
         // Discover'daki gibi: hazırlanan güncelleme bir sonraki (sıradan) yeniden başlatmada
         // uygulanır. Zamanlanamazsa yalnız "Yeniden başlat ve uygula" düğmesi uygular.
         RoOffline::scheduleForNextBoot(this, [this](const QString &error) {
@@ -588,9 +600,12 @@ void SystemOfflineUpgrade::requestCancellation()
 {
     if (!m_preparing)
         return;
-    m_message = QStringLiteral("DNF5 indirme aşamasında iptal isteği gönderildi. Sonuç bekleniyor...");
-    // Never kill the daemon or an RPM transaction; DNF5 decides if safe.
-    m_backend->cancelTransaction();
+    // dnf5daemon (5.4) iptali süren indirme bitince işler (oturum kilidi): yanıt süresi
+    // indirme kadar uzun olmalı. Never kill the daemon or an RPM transaction.
+    m_cancelAfterStaging = true;
+    m_message = QStringLiteral("İptal istendi. DNF5 iptali indirme adımı bitince uygular; "
+                               "hazırlanan güncelleme kurulmaz. Sonuç bekleniyor...");
+    m_backend->cancelTransaction(3 * 60 * 60 * 1000);
     emit changed();
 }
 
@@ -807,6 +822,8 @@ void SystemOfflineUpgrade::discardPreparedOffline()
             emit changed();
             return;
         }
+        // Polkit parola penceresi açık kalabilir: varsayılan 25 sn yanıt süresi yetmez.
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("clean_with_options"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), this);

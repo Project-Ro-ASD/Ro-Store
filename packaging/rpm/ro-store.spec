@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.4.0
+Version:        1.4.1
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -25,6 +25,14 @@ Requires:       dnf5daemon-server-polkit
 Requires:       polkit
 Requires:       kf6-kirigami
 Requires:       kf6-knotifications
+# Fedora uygulama kataloğu: depo AppStream verisini /var/cache/swcatalog'a indiren dnf5
+# eklentisi ve sürümle gelen katalog. Discover/PackageKit çıkınca eklenti ISO'dan düşmüştü;
+# katalog boş kalıyor, mağaza 2 uygulama gösteriyordu.
+# libdnf5-plugin-appstream: rpmlint "lib" adlı pakete doğrudan bağımlılığı hata sayar
+# (explicit-lib-dependency); /etc altındaki dosyası birincil meta veride listelendiğinden
+# dnf bu dosya bağımlılığını filelists olmadan çözer.
+Requires:       /etc/dnf/libdnf5-plugins/appstream.conf
+Requires:       appstream-data
 # Donanım yazılımı güncellemeleri (Discover'ın fwupd arka ucu yerine).
 Recommends:     fwupd
 
@@ -58,7 +66,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.4.0.md
+%doc docs/releases/v1.4.1.md
 %doc docs/navigation/README.md
 %doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
@@ -78,6 +86,16 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Fri Dec 18 2026 Project Ro-ASD - 1.4.1-1
+- Require libdnf5-plugin-appstream and appstream-data: the Fedora catalog was empty
+  without PackageKit. Reload the catalog when its data arrives; find installed apps
+  from their desktop files.
+- Let dnf5 download packages from signed repositories: no password per install and
+  no install failure while the Polkit dialog is open.
+- Start every search in all sources and show the selected source.
+- Read the Ro-ASD catalog from the newest enabled channel.
+- Install from a system-wide Flathub remote; Flathub has its own section, RPM
+  sources come first.
 * Thu Dec 17 2026 Project Ro-ASD - 1.4.0-1
 - Show the name by system language: Software Store / Uygulama Mağazası; the
   ro-store command, package and org.projectro.RoStore identifier are unchanged.

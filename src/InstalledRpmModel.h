@@ -34,9 +34,13 @@ private:
     QString m_error;
     QHash<QString, QString> m_applicationNames;
     QHash<QString, QStringList> m_applicationIds;
+    QHash<QString, QString> m_applicationIcons;   // paket → simge (yerel dosya ya da tema adı)
     bool m_applicationMetadataReady = false;
     bool m_loading = false;
     // Okuma sürerken gelen yenileme isteği: bitince bir kez daha okunur.
     bool m_refreshPending = false;
     void annotateApplications();
+    // Katalogda paket adı olmayan yerel uygulamalar: .desktop dosyasının sahibi RPM.
+    // byDesktopFile: .desktop yolu → {başlık, uygulama kimliği, simge}.
+    void resolveDesktopOwners(const QHash<QString, QStringList> &byDesktopFile);
 };

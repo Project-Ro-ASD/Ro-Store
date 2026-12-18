@@ -626,13 +626,11 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             visible: offlineUpdate.offlineReady
-                            text: "Çevrimdışı hazırlama kaydı oluşturuldu. Şimdi kurulum yapılmadı. "
-                                  + "Yeniden başlatma, geçmiş ve kurtarma kontrolü ayrı onay gerektirir; "
-                                  + "DNF5 durumunu doğrulamadan bir kez daha hazırlama başlatmayın. "
-                                  + "Hazırlanan işlemi ayrıca başlatmak isterseniz terminalde "
-                                  + "sudo dnf5 offline reboot komutu kullanılır. "
-                                  + "Bu komut bilgisayarı yeniden başlatıp güncelleme işlemini uygulamaya başlayabilir; "
-                                  + "kullanmadan önce çalışmalarınızı kaydedin."
+                            // Hazırlanan işlem sonraki açılışa zamanlanır: Plasma'dan sıradan
+                            // yeniden başlatma da uygular (terminal gerekmez).
+                            text: "Yeniden başlatmadan önce çalışmalarınızı kaydedin. Kurulum sırasında "
+                                  + "bilgisayarı kapatmayın; bitince sistem kendiliğinden yeniden açılır ve "
+                                  + "sonuç bildirilir. Vazgeçerseniz hazırlanan güncellemeyi iptal edebilirsiniz."
                             wrapMode: Text.WordWrap
                             font: Kirigami.Theme.smallFont
                         }

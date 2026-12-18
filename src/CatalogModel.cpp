@@ -1,4 +1,6 @@
 #include "CatalogModel.h"
+#include <QHash>
+#include <QSet>
 #include "CatalogText.h"
 
 #include <QJsonArray>
@@ -330,6 +332,57 @@ QUrl CatalogModel::catalogUrlFromPointer(const QByteArray &pointer, const QStrin
         return QUrl(line + QStringLiteral("store/catalog.json"));
     }
     return {};
+}
+
+QString CatalogModel::preferredChannelFromRepos(const QStringList &repoFileContents,
+                                                const QStringList &overrideFileContents)
+{
+    QHash<QString, bool> enabled;
+    // isOverride=false: "enabled" yazmayan bölüm dnf için açıktır.
+    // isOverride=true: yalnız yazılan "enabled" değeri uygulanır.
+    const auto apply = [&enabled](const QString &content, bool isOverride) {
+        QString section;
+        for (const QString &raw : content.split(QLatin1Char('\n'))) {
+            const QString line = raw.trimmed();
+            if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+                section = line.mid(1, line.size() - 2).trimmed();
+                if (!isOverride && !section.isEmpty())
+                    enabled.insert(section, true);
+            } else if (!section.isEmpty() && line.startsWith(QStringLiteral("enabled"))
+                       && line.section(QLatin1Char('='), 0, 0).trimmed() == QStringLiteral("enabled")) {
+                const QString value = line.section(QLatin1Char('='), 1).trimmed().toLower();
+                enabled.insert(section, value == QStringLiteral("1") || value == QStringLiteral("true")
+                                            || value == QStringLiteral("yes"));
+            }
+        }
+    };
+    for (const QString &content : repoFileContents)
+        apply(content, false);
+    for (const QString &content : overrideFileContents)
+        apply(content, true);
+    for (const QString &channel : {QStringLiteral("dev"), QStringLiteral("beta"), QStringLiteral("stable")})
+        if (enabled.value(QStringLiteral("ro-asd-") + channel, false))
+            return channel;
+    return QStringLiteral("beta");
+}
+
+QString CatalogModel::preferredChannel() const
+{
+    const auto read = [](const QString &path) {
+        QStringList contents;
+        const QDir dir(path);
+        // Ada göre sıralı: dnf5 geçersiz kılma dosyalarını da bu sırayla uygular.
+        const QStringList files = dir.entryList({QStringLiteral("*.repo")},
+                                                QDir::Files | QDir::Readable, QDir::Name);
+        for (const QString &file : files) {
+            QFile repo(dir.filePath(file));
+            if (repo.size() <= 256 * 1024 && repo.open(QIODevice::ReadOnly))
+                contents << QString::fromUtf8(repo.readAll());
+        }
+        return contents;
+    };
+    return preferredChannelFromRepos(read(QStringLiteral("/etc/yum.repos.d")),
+                                     read(QStringLiteral("/etc/dnf/repos.override.d")));
 }
 
 void CatalogModel::loadChannel(const QString &channel)

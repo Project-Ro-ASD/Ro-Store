@@ -15,6 +15,8 @@ Rectangle {
     // Kategoriler: [{key, name, icon, count}] (UnifiedCatalogModel.categoryList).
     property var categories: []
     property int exploreCount: -1
+    // Flathub ayrı bölüm: RPM (Ro-ASD + Fedora) öncelikli, Flathub ikinci kaynak.
+    property int flathubCount: -1
     // Sayılar: -1 = bilinmiyor (rozet gösterilmez).
     property int installedCount: -1
     property int updateCount: 0
@@ -36,6 +38,7 @@ Rectangle {
     readonly property var items: [
         { key: "home", label: "Ana sayfa", icon: "go-home" },
         { key: "explore", label: "Keşfet", icon: "view-grid" },
+        { key: "flathub", label: "Flathub", icon: "application-vnd.flatpak" },
         { key: "installed", label: "Kurulu", icon: "dialog-ok-apply" },
         { key: "updates", label: "Güncellemeler", icon: "view-refresh" },
         { key: "settings", label: "Ayarlar", icon: "configure" }
@@ -44,6 +47,8 @@ Rectangle {
     function countFor(key) {
         if (key === "explore")
             return nav.exploreCount
+        if (key === "flathub")
+            return nav.flathubCount
         if (key === "installed")
             return nav.installedCount
         if (key === "updates")

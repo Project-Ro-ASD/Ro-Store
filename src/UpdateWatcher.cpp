@@ -9,12 +9,13 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDBusServiceWatcher>
 #include <QDateTime>
 #include <QDebug>
 #include <QIcon>
 #include <QMenu>
-#include <QProcess>
 #include <QSettings>
 #include <QSystemTrayIcon>
 
@@ -178,9 +179,17 @@ void UpdateWatcher::updateTray(int count, bool restart)
 
 void UpdateWatcher::openUpdates()
 {
+    // Ro-Store bu sürecin çocuğu olarak başlatılmaz: denetim systemd servisi olarak çalışır ve
+    // servis kapanınca systemd süreç grubundaki her şeyi (açılan pencereyi de) sonlandırır.
+    // D-Bus etkinleştirmesi Ro-Store'u kendi biriminde başlatır ya da çalışan pencereye iletir.
     // Etkinleştirme jetonu (bildirimden geldiyse) Notifier tarafından ortama yazıldı.
-    QProcess::startDetached(QStringLiteral("ro-store"),
-                            {QStringLiteral("--section"), QStringLiteral("updates")});
+    const QString token = QString::fromUtf8(qgetenv("XDG_ACTIVATION_TOKEN"));
+    qunsetenv("XDG_ACTIVATION_TOKEN");
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        NavigationService::serviceName(), ApplicationService::objectPath(),
+        ApplicationService::interfaceName(), QStringLiteral("ActivateSection"));
+    call << QStringLiteral("updates") << token;
+    QDBusConnection::sessionBus().asyncCall(call, 60000);
 }
 
 void UpdateWatcher::quitSoon()

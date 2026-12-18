@@ -162,6 +162,32 @@ private slots:
             QVERIFY2(!CatalogModel::catalogUrlFromPointer(pointer, QStringLiteral("44")).isValid(), pointer.constData());
     }
 
+    void preferredChannelFollowsEnabledRepos()
+    {
+        const QString repo = QStringLiteral(
+            "[ro-asd-stable]\nname=S\nenabled=0\n\n"
+            "[ro-asd-beta]\nname=B\nenabled=1\n\n"
+            "[ro-asd-dev]\nname=D\nenabled=%1\n");
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({repo.arg(1)}), QStringLiteral("dev"));
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({repo.arg(0)}), QStringLiteral("beta"));
+        // "enabled" yazmayan bölüm dnf için açıktır; başka depolar dikkate alınmaz.
+        QCOMPARE(CatalogModel::preferredChannelFromRepos(
+                     {QStringLiteral("[fedora]\nenabled=1\n[ro-asd-stable]\nname=S\n")}),
+                 QStringLiteral("stable"));
+        // dnf5 config-manager geçersiz kılması depo dosyasındaki değeri değiştirir.
+        const QString override = QStringLiteral("# libdnf5\n[ro-asd-beta]\nenabled=1\n[ro-asd-dev]\nenabled=%1\n");
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({repo.arg(0)}, {override.arg(1)}),
+                 QStringLiteral("dev"));
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({repo.arg(1)}, {override.arg(0)}),
+                 QStringLiteral("beta"));
+        // Geçersiz kılmada "enabled" yazmayan bölüm depo dosyasındaki değeri korur.
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({repo.arg(1)},
+                     {QStringLiteral("[ro-asd-dev]\nmetadata_expire=1h\n")}), QStringLiteral("dev"));
+        // Hiç Ro-ASD deposu yoksa beta.
+        QCOMPARE(CatalogModel::preferredChannelFromRepos({QStringLiteral("[updates]\nenabled=1\n")}),
+                 QStringLiteral("beta"));
+    }
+
     void channelPointerUrlIsLimitedToOfficialChannels()
     {
         const QString f44 = QStringLiteral("44");

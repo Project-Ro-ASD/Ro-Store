@@ -246,6 +246,10 @@ PackageTransactionManager::PackageTransactionManager(
                 }
                 m_activeTransaction->appendTechnicalLog(QStringLiteral(
                     "İndirme tamamlandı, şimdi RPM aşamasına geçiliyor."));
+                // RPM aşamasından önce kalıcı kurtarma kaydı (yerel kurulum yolundaki gibi).
+                persistPendingExecution();
+                if (m_outcomeUncertain)
+                    return;
                 m_rpmPhaseStarted = true;
                 advanceDownloadProgress(100);   // indirme bitti: ölçekte 90'a ulaş
                 m_activeTransaction->setState(PackageTransaction::State::Running);
@@ -659,6 +663,13 @@ PackageTransactionManager::PackageTransactionManager(
             this, [this](const QString &error) {
         if (!m_activeTransaction || m_outcomeUncertain)
             return;
+        // Yalnız indirme aşamasında RPM hiç başlatılmaz (iptal kaydı yürütme işleyicisinde
+        // denetlenir): yanıtsız iptal isteği belirsizlik değildir.
+        if (m_downloadOnlyPhase && !m_rpmPhaseStarted) {
+            m_activeTransaction->appendTechnicalLog(
+                QStringLiteral("İptal isteğine yanıt gelmedi; indirme sonunda paketler kurulmayacak: ") + error);
+            return;
+        }
         m_activeTransaction->appendTechnicalLog(
             QStringLiteral("İptal isteğinin sonucu belirsiz; DNF5 işlemi devam edebilir: ") + error);
         activateRecoveryHold(QStringLiteral(
@@ -1434,8 +1445,6 @@ void PackageTransactionManager::executeActive()
         PackageTransaction::State::Downloading
     );
 
-    m_activeTransaction->appendTechnicalLog(QStringLiteral(
-        "İndirme ayrı süreçte başlatılıyor. İptal, bu süreci anında durdurur."));
     // Do not create the RPM-execution journal until downloaded packages
     // have passed the second verified, offline-only dependency resolution.
     m_downloadOnlyPhase = true;
@@ -1449,7 +1458,22 @@ void PackageTransactionManager::executeActive()
         m_rpmPhaseStarted = true;
         m_activeTransaction->setState(PackageTransaction::State::Running);
         m_backend->executeResolvedTransaction(false);
+    } else if (m_activeTransaction->totalBytes() <= kDaemonDownloadLimitBytes) {
+        // İndirmeyi dnf5daemon yapar: imzalı depo paketleri "güvenilir işlem" sayılır ve
+        // wheel kullanıcısına parola sorulmaz (org.rpm.dnf.v0.rules). Yalnız indirme Polkit
+        // istemez; ilerleme download_* sinyallerinden gelir.
+        // dnf5daemon (5.4) Goal.cancel'ı do_transaction bitene kadar işlemez (oturum kilidi):
+        // iptal edilen indirme tamamlanır ama RPM aşamasına geçilmez. Bu yüzden yalnız küçük
+        // indirmelerde (saniyeler) kullanılır.
+        m_activeTransaction->appendTechnicalLog(QStringLiteral(
+            "Paketler DNF5 ile imzalı depolardan indiriliyor (yalnız indirme)."));
+        m_backend->executeResolvedTransaction(true);
     } else {
+        // Büyük indirme: ayrı, kullanıcı yetkisiyle çalışan indirici; İptal süreci anında
+        // durdurur. Yerel dosyadan kurulum Polkit onayı ister (pencerede zaman aşımı yok).
+        m_activeTransaction->appendTechnicalLog(QStringLiteral(
+            "Büyük indirme ayrı süreçte başlatılıyor. İptal, bu süreci anında durdurur; "
+            "kurulum için yönetici onayı istenir."));
         startControlledDownload();
     }
 }
@@ -1508,6 +1532,15 @@ void PackageTransactionManager::cancelTransaction(QObject *transactionObject)
     if (m_controlledDownload && m_controlledDownload->state() != QProcess::NotRunning) {
         m_controlledProcessKilled = true;
         m_controlledDownload->kill();
+        return;
+    }
+    if (m_backend && m_backend->busy()) {
+        // dnf5daemon indiriyor: iptal isteği indirme bitene kadar yanıtlanmaz (oturum kilidi);
+        // indirme bitince yürütme işleyicisi m_cancelRequested'i görür ve RPM aşamasını
+        // başlatmadan iptal eder. Yanıt süresi indirme kadar uzun olmalı.
+        transaction->appendTechnicalLog(QStringLiteral(
+            "İndirme dnf5 tarafından tamamlanacak; paketler kurulmayacak."));
+        m_backend->cancelTransaction(3 * 60 * 60 * 1000);
         return;
     }
     // A race with an already completed download is safe: local RPM
