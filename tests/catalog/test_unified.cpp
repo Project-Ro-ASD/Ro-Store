@@ -247,6 +247,21 @@ private slots:
         QCOMPARE(names(model), (QStringList{"Kate", "Editor"}));
     }
 
+    void searchPrefersAppInSeveralSources()
+    {
+        // "calculator": Türkçe adı aranan sözcüğü içermeyen ama Fedora + Flathub'da bulunan
+        // yaygın uygulama, yalnız Flathub'da bulunan aynı adlı uygulamadan önce gelir.
+        UnifiedCatalogModel model;
+        UnifiedEntry gnome = entry("org.gnome.Calculator", "Hesap Makinesi", {"Utility"}, "gnome-calculator");
+        gnome.summary = "Calculator";
+        UnifiedEntry gnomeFlathub = entry("org.gnome.Calculator", "Calculator", {"Utility"});
+        UnifiedEntry other = entry("com.example.Calculator", "Calculator", {"Utility"});
+        model.setSourceEntries("fedora", {gnome});
+        model.setSourceEntries("flathub", {other, gnomeFlathub});
+        model.setSearchText("calculator");
+        QCOMPARE(names(model).first(), QString("Hesap Makinesi"));
+    }
+
     void shelvesHelpers()
     {
         UnifiedCatalogModel model;

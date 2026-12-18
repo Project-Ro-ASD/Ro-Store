@@ -30,6 +30,23 @@ Item {
     property int rpmSearchCount: -1
 
     readonly property bool searching: catalog ? catalog.searchText.length > 0 : false
+    // Katalogda gerçekten uygulaması olan kaynaklar ("Ro-ASD, Fedora ve Flathub");
+    // Flathub ekli değilse adı geçmez.
+    readonly property var sourceNames: ({ roasd: "Ro-ASD", fedora: "Fedora", flathub: "Flathub" })
+    readonly property string sourceSummary: {
+        const counts = catalog ? catalog.sourceCounts : ({})
+        const names = []
+        for (const key of ["roasd", "fedora", "flathub"])
+            if ((counts[key] || 0) > 0)
+                names.push(sourceNames[key])
+        if (names.length <= 1)
+            return names.join("")
+        return names.slice(0, -1).join(", ") + " ve " + names[names.length - 1]
+    }
+    // "Ro-ASD'de", "Fedora'da", "Flathub'da"
+    function sourceLocative(key) {
+        return key === "roasd" ? "Ro-ASD'de" : key === "fedora" ? "Fedora'da" : "Flathub'da"
+    }
     readonly property string category: catalog ? catalog.category : ""
     readonly property bool overview: category.length === 0 && !searching
     readonly property bool empty: !catalog || catalog.totalCount === 0
@@ -178,7 +195,7 @@ Item {
                             wrapMode: Text.WordWrap
                             color: page.secondaryText
                             text: emptyColumn.busy
-                                  ? "Ro-ASD, Fedora ve Flathub kaynakları okunuyor."
+                                  ? "Uygulama kaynakları okunuyor."
                                   : (page.roCatalog && page.roCatalog.error.length > 0
                                      ? "Ro-ASD kataloğu alınamadı: " + page.roCatalog.error
                                      : "Henüz gösterilecek uygulama yok. Bağlantını kontrol edip yeniden dene.")
@@ -207,8 +224,12 @@ Item {
                         color: page.secondaryText
                         elide: Text.ElideRight
                         text: page.searching
-                              ? "“" + page.catalog.searchText + "” için tüm kaynaklarda"
-                              : "Ro-ASD, Fedora ve Flathub'dan " + page.catalog.totalCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " uygulama"
+                              ? "“" + page.catalog.searchText + "” için "
+                                + (page.catalog.sourceFilter.length > 0
+                                   ? "yalnız " + page.sourceLocative(page.catalog.sourceFilter)
+                                   : "tüm kaynaklarda")
+                              : page.sourceSummary + " kaynaklarından "
+                                + page.catalog.totalCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " uygulama"
                     }
                 }
 
@@ -418,7 +439,7 @@ Item {
                             QQC2.Label {
                                 color: page.secondaryText
                                 text: (page.categoryInfo ? page.categoryInfo.count.toLocaleString(Qt.locale("tr_TR"), "f", 0) : "0")
-                                      + " uygulama · Ro-ASD, Fedora ve Flathub"
+                                      + " uygulama · " + page.sourceSummary
                             }
                         }
                         Flow {
@@ -474,13 +495,19 @@ Item {
                                     { key: "fedora", label: "Fedora" },
                                     { key: "flathub", label: "Flathub" }
                                 ]
-                                delegate: QQC2.Button {
+                                // Seçili kaynak görünür olmalı (alt kategori çipleriyle aynı biçim):
+                                // QQC2.Button'ın "highlighted" durumu Ro stilinde ayırt edilmiyordu ve
+                                // seçili süzgeç aramada fark edilmeden kalıyordu.
+                                delegate: Kirigami.Chip {
                                     required property var modelData
+                                    visible: modelData.key === ""
+                                             || (page.catalog.sourceCounts[modelData.key] || 0) > 0
                                     text: modelData.label
-                                    highlighted: page.catalog.sourceFilter === modelData.key
+                                    checkable: true
+                                    checked: page.catalog.sourceFilter === modelData.key
+                                    closable: false
                                     onClicked: page.catalog.sourceFilter = modelData.key
                                     Accessible.name: "Kaynak: " + modelData.label
-                                    Accessible.checked: highlighted
                                 }
                             }
                         }

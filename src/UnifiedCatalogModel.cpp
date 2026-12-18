@@ -594,9 +594,24 @@ void UnifiedCatalogModel::applyView()
     };
     if (!m_search.isEmpty()) {
         const QString needle = m_search.toLower();
+        // Sıra: Ro-ASD kaynağı, kurulu, birden çok kaynakta bulunan (Fedora + Flathub: yaygın
+        // uygulama; Türkçe adı aranan sözcüğü içermese de kimliği içerir), tam ad eşleşmesi,
+        // adın başında eşleşme, sonra zengin üst veri.
         std::stable_sort(next.begin(), next.end(), [&](int a, int b) {
             const App &x = m_all.at(a);
             const App &y = m_all.at(b);
+            const bool xr = x.sources.contains(QLatin1String("roasd"));
+            const bool yr = y.sources.contains(QLatin1String("roasd"));
+            if (xr != yr)
+                return xr;
+            if (x.installed != y.installed)
+                return x.installed;
+            if (x.sources.size() != y.sources.size())
+                return x.sources.size() > y.sources.size();
+            const bool xe = x.nameKey == needle;
+            const bool ye = y.nameKey == needle;
+            if (xe != ye)
+                return xe;
             const bool xs = x.nameKey.startsWith(needle);
             const bool ys = y.nameKey.startsWith(needle);
             if (xs != ys)

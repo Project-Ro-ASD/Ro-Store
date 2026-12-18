@@ -121,6 +121,12 @@ ApplicationWindow {
     // Keşfet açık değilse sonuçlar için Keşfet sayfasına geçilir.
     function applySearch() {
         const query = topSearch.text.trim()
+        // Yeni arama tüm kaynaklarda başlar: kategori sayfasında seçilmiş kaynak ya da
+        // alt kategori süzgeci aramaya fark edilmeden taşınıp "sonuç yok" gösteriyordu.
+        if (unifiedCatalog.searchText.length === 0 && query.length > 0) {
+            unifiedCatalog.sourceFilter = ""
+            unifiedCatalog.subcategory = ""
+        }
         unifiedCatalog.searchText = query
         if (query.length > 0 && !root.exploreOnTop)
             root.showExplorePage()
@@ -197,12 +203,15 @@ ApplicationWindow {
                 continue
             const appId = row.appIds && row.appIds.length > 0 ? row.appIds[0] : ""
             apps.push({ name: row.displayName || row.name, appId: appId, iconUrl: "",
+                        localIcon: row.iconUrl || "",
                         source: "rpm", packageName: row.name, scope: "" })
             if (appId.length > 0) ids.push(appId)
         }
         const fpRows = flatpakManager.installed || []
         for (let i = 0; i < fpRows.length; ++i) {
+            // Flatpak simgeleri dışa aktarılan temada uygulama kimliğiyle bulunur.
             apps.push({ name: fpRows[i].name || fpRows[i].id, appId: fpRows[i].id, iconUrl: "",
+                        localIcon: "image://rostore-theme/" + fpRows[i].id,
                         source: "flatpak", packageName: "", scope: fpRows[i].scope || "user" })
             ids.push(fpRows[i].id)
         }
@@ -217,6 +226,10 @@ ApplicationWindow {
             for (let i = 0; i < apps.length; ++i)
                 apps[i].iconUrl = icons[apps[i].appId.toLowerCase()] || ""
         }
+        // Katalogda simgesi olmayan (yerel) uygulamalar kendi simgeleriyle görünür.
+        for (let i = 0; i < apps.length; ++i)
+            if (apps[i].iconUrl.length === 0)
+                apps[i].iconUrl = apps[i].localIcon
         apps.sort(function(a, b) { return a.name.localeCompare(b.name, "tr") })
         return apps
     }
@@ -352,9 +365,10 @@ ApplicationWindow {
             }, common)
             stackView.push(detailPageComponent, props)
         } else if (src === "flathub" && app.flatpakId.length > 0) {
-            const row = flatpakManager.catalogApp("user", "flathub", app.flatpakId)
+            const fpScope = flatpakManager.flathubScope || "user"
+            const row = flatpakManager.catalogApp(fpScope, "flathub", app.flatpakId)
             const props = Object.assign({
-                appData: row && row.id ? row : { id: app.flatpakId, name: app.name, scope: "user",
+                appData: row && row.id ? row : { id: app.flatpakId, name: app.name, scope: fpScope,
                                                  origin: "flathub",
                                                  version: (app.versions && app.versions.flathub) || "" },
                 categoryName: app.categoryName || ""
@@ -546,9 +560,10 @@ ApplicationWindow {
                 return
             }
         }
-        if (flatpakManager.isCatalogApp("user", "flathub", fid)) {
+        const fpScope = flatpakManager.flathubScope
+        if (fpScope.length > 0 && flatpakManager.isCatalogApp(fpScope, "flathub", fid)) {
             stackView.push(flatpakDetailPageComponent,
-                           {appData: flatpakManager.catalogApp("user", "flathub", fid), homeLabel: "Keşfet"})
+                           {appData: flatpakManager.catalogApp(fpScope, "flathub", fid), homeLabel: "Keşfet"})
             return
         }
         if (!resolved) {
@@ -991,7 +1006,7 @@ ApplicationWindow {
         interval: 6 * 60 * 60 * 1000
         running: true
         repeat: true
-        onTriggered: catalogModel.loadChannel("beta")
+        onTriggered: catalogModel.loadChannel(catalogModel.preferredChannel())
     }
 
     SourceManager {
@@ -1013,7 +1028,7 @@ ApplicationWindow {
             if (!root.qaFlatpakDetailPreview || flatpakManager.loading) return
             const apps = flatpakManager.installed
             for (let i = 0; i < apps.length; ++i) {
-                if (apps[i].scope === "user" && apps[i].origin === "flathub") {
+                if (apps[i].origin === "flathub") {
                     root.qaFlatpakDetailPreview = false
                     stackView.push(flatpakDetailPageComponent, {appData: apps[i]})
                     return
@@ -1288,6 +1303,9 @@ ApplicationWindow {
                 visible: root.exploreOnTop
                 height: visible ? implicitHeight : 0
                 currentIndex: {
+                    // Arama tüm kategorilerde yapılır: seçili kategori sekmesi aramada gösterilmez.
+                    if (unifiedCatalog.searchText.length > 0)
+                        return 0
                     const list = unifiedCatalog.categoryList
                     for (let i = 0; i < list.length; ++i)
                         if (list[i].key === unifiedCatalog.category)
@@ -1331,7 +1349,7 @@ ApplicationWindow {
                     releaseInfo: root.releaseInfo
 
                     onRepositoryActionRequested: sourceManager.executeRoAsdAction()
-                    onReloadRequested: catalogModel.loadChannel("beta")
+                    onReloadRequested: catalogModel.loadChannel(catalogModel.preferredChannel())
                     onUpdatesRequested: root.openSection("updates")
                     onInstalledRequested: root.openSection("installed")
                     onExploreRequested: function(category) { root.openExplore(category, "") }
@@ -1404,7 +1422,7 @@ ApplicationWindow {
             onAllPackagesRequested: function(query) {
                 stackView.push(fedoraCatalogComponent, {initialQuery: query})
             }
-            onReloadRequested: catalogModel.loadChannel("beta")
+            onReloadRequested: catalogModel.loadChannel(catalogModel.preferredChannel())
         }
     }
 
@@ -1614,7 +1632,7 @@ ApplicationWindow {
         if (!qaFakeCatalog && !flatpakManager.busy && !flatpakManager.loading)
             flatpakManager.refresh()
         if (!qaFakeCatalog)
-            catalogModel.loadChannel("beta")
+            catalogModel.loadChannel(catalogModel.preferredChannel())
 
         // Soğuk başlangıçta bekletilen dış gezinme istekleri artık işlenebilir.
         ExternalNavigation.uiReady = true
