@@ -28,7 +28,10 @@ Requires:       kf6-knotifications
 # Fedora uygulama kataloğu: depo AppStream verisini /var/cache/swcatalog'a indiren dnf5
 # eklentisi ve sürümle gelen katalog. Discover/PackageKit çıkınca eklenti ISO'dan düşmüştü;
 # katalog boş kalıyor, mağaza 2 uygulama gösteriyordu.
-Requires:       libdnf5-plugin-appstream
+# libdnf5-plugin-appstream: rpmlint "lib" adlı pakete doğrudan bağımlılığı hata sayar
+# (explicit-lib-dependency); /etc altındaki dosyası birincil meta veride listelendiğinden
+# dnf bu dosya bağımlılığını filelists olmadan çözer.
+Requires:       /etc/dnf/libdnf5-plugins/appstream.conf
 Requires:       appstream-data
 # Donanım yazılımı güncellemeleri (Discover'ın fwupd arka ucu yerine).
 Recommends:     fwupd
@@ -91,7 +94,8 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
   no install failure while the Polkit dialog is open.
 - Start every search in all sources and show the selected source.
 - Read the Ro-ASD catalog from the newest enabled channel.
-- Install from a system-wide Flathub remote.
+- Install from a system-wide Flathub remote; Flathub has its own section, RPM
+  sources come first.
 * Thu Dec 17 2026 Project Ro-ASD - 1.4.0-1
 - Show the name by system language: Software Store / Uygulama Mağazası; the
   ro-store command, package and org.projectro.RoStore identifier are unchanged.

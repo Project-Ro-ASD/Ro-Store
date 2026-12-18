@@ -39,7 +39,17 @@ class UnifiedCatalogModel : public QAbstractListModel
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY catalogChanged)
-    Q_PROPERTY(QVariantList categoryList READ categoryList NOTIFY catalogChanged)
+    // Bölüme göre: ana katalog (Ro-ASD + Fedora) ya da Flathub bölümü (sourceFilter "flathub").
+    Q_PROPERTY(QVariantList categoryList READ categoryList NOTIFY categoriesChanged)
+    // Her zaman ana katalog sayıları (kenar çubuğu, ana sayfa).
+    Q_PROPERTY(QVariantList mainCategoryList READ mainCategoryList NOTIFY catalogChanged)
+    // Ana katalogdaki uygulama sayısı (yalnız Flathub'da olanlar hariç).
+    Q_PROPERTY(int mainCount READ mainCount NOTIFY catalogChanged)
+    // Flathub'da bulunan uygulama sayısı (RPM'i de olanlar dahil).
+    Q_PROPERTY(int flathubCount READ flathubCount NOTIFY catalogChanged)
+    Q_PROPERTY(bool flathubSection READ flathubSection NOTIFY sourceFilterChanged)
+    // Ana katalogda ararken yalnız Flathub'da bulunan eşleşmelerin sayısı (ayrı gösterilir).
+    Q_PROPERTY(int flathubMatchCount READ flathubMatchCount NOTIFY countChanged)
     Q_PROPERTY(QVariantMap sourceCounts READ sourceCounts NOTIFY catalogChanged)
     Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged)
     Q_PROPERTY(QString subcategory READ subcategory WRITE setSubcategory NOTIFY subcategoryChanged)
@@ -76,7 +86,12 @@ public:
 
     int count() const { return m_view.size(); }
     int totalCount() const { return m_all.size(); }
-    QVariantList categoryList() const { return m_categoryList; }
+    QVariantList categoryList() const;
+    QVariantList mainCategoryList() const { return m_categoryList; }
+    int mainCount() const { return m_mainCount; }
+    int flathubCount() const { return m_flathubCount; }
+    bool flathubSection() const { return m_source == QLatin1String("flathub"); }
+    int flathubMatchCount() const { return m_flathubMatchCount; }
     QVariantMap sourceCounts() const { return m_sourceCounts; }
 
     QString category() const { return m_category; }
@@ -133,6 +148,7 @@ public:
 signals:
     void countChanged();
     void catalogChanged();
+    void categoriesChanged();
     void categoryChanged();
     void subcategoryChanged();
     void sourceFilterChanged();
@@ -195,8 +211,13 @@ private:
     QSet<QString> m_installedFlatpak;
     QVariantList m_categoryList;
     QVariantMap m_sourceCounts;
-    QHash<QString, int> m_categoryCounts;
+    QHash<QString, int> m_categoryCounts;              // ana katalog
     QHash<QString, QHash<QString, int>> m_subCounts;
+    QHash<QString, int> m_flathubCategoryCounts;       // Flathub bölümü
+    QHash<QString, QHash<QString, int>> m_flathubSubCounts;
+    int m_mainCount = 0;
+    int m_flathubCount = 0;
+    int m_flathubMatchCount = 0;
 
     QString m_category;
     QString m_subcategory;

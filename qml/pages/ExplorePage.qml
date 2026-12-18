@@ -25,6 +25,8 @@ Item {
     signal categoryRequested(string category)
     // Uygulama olmayan RPM paketleri (CLI araçları, kütüphaneler) dahil tüm paketlerde ara.
     signal allPackagesRequested(string query)
+    // Ana katalogda ararken "Flathub'da göster": Flathub bölümünde aynı arama.
+    signal flathubRequested(string query)
 
     // Arama sonucundaki RPM paket sayısı; -1: henüz bilinmiyor (sayı gösterilmez).
     property int rpmSearchCount: -1
@@ -36,7 +38,7 @@ Item {
     readonly property string sourceSummary: {
         const counts = catalog ? catalog.sourceCounts : ({})
         const names = []
-        for (const key of ["roasd", "fedora", "flathub"])
+        for (const key of ["roasd", "fedora"])
             if ((counts[key] || 0) > 0)
                 names.push(sourceNames[key])
         if (names.length <= 1)
@@ -49,6 +51,8 @@ Item {
     }
     readonly property string category: catalog ? catalog.category : ""
     readonly property bool overview: category.length === 0 && !searching
+    // Flathub ayrı bölüm (kullanıcı kararı 2026-12-18: öncelik RPM'de, Flathub ikinci kaynak).
+    readonly property bool flathubSection: catalog ? catalog.flathubSection : false
     readonly property bool empty: !catalog || catalog.totalCount === 0
 
     readonly property int gap: RoTokens.spaceMd
@@ -90,6 +94,7 @@ Item {
     readonly property var roPicks: catalog && catalog.totalCount >= 0 ? catalog.roAsdFeatured(8) : []
     readonly property var recentList: catalog && catalog.totalCount >= 0 ? catalog.recent(16) : []
     readonly property var subList: catalog && category.length > 0 && catalog.totalCount >= 0
+                                   && flathubSection === catalog.flathubSection
                                    ? catalog.subcategories(category, 10) : []
     readonly property var categoryInfo: {
         const list = catalog ? catalog.categoryList : []
@@ -217,19 +222,24 @@ Item {
                     spacing: RoTokens.spaceXs
                     Kirigami.Heading {
                         level: 1
-                        text: page.searching ? "Arama" : "Keşfet"
+                        text: page.flathubSection ? "Flathub" : page.searching ? "Arama" : "Keşfet"
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
                         color: page.secondaryText
                         elide: Text.ElideRight
-                        text: page.searching
+                        text: page.flathubSection
+                              ? (page.searching
+                                 ? "“" + page.catalog.searchText + "” için Flathub'da"
+                                 : "Flathub'dan " + page.catalog.flathubCount.toLocaleString(Qt.locale("tr_TR"), "f", 0)
+                                   + " uygulama · tüm kullanıcılar için kurulur")
+                              : page.searching
                               ? "“" + page.catalog.searchText + "” için "
                                 + (page.catalog.sourceFilter.length > 0
                                    ? "yalnız " + page.sourceLocative(page.catalog.sourceFilter)
-                                   : "tüm kaynaklarda")
+                                   : page.sourceSummary + " kaynaklarında")
                               : page.sourceSummary + " kaynaklarından "
-                                + page.catalog.totalCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " uygulama"
+                                + page.catalog.mainCount.toLocaleString(Qt.locale("tr_TR"), "f", 0) + " uygulama"
                     }
                 }
 
@@ -238,7 +248,8 @@ Item {
                 CardFrame {
                     id: allPackages
                     Layout.fillWidth: true
-                    visible: !page.empty && page.searching && page.catalog.searchText.length >= 2
+                    visible: !page.empty && page.searching && !page.flathubSection
+                             && page.catalog.searchText.length >= 2
                     implicitHeight: allPackagesRow.implicitHeight + padding * 2
                     RowLayout {
                         id: allPackagesRow
@@ -277,6 +288,49 @@ Item {
                     }
                 }
 
+                // Ana katalogda ararken yalnız Flathub'da bulunan sonuçlar ayrı gösterilir:
+                // RPM sonuçları önde, Flathub kendi bölümünde.
+                CardFrame {
+                    id: flathubMatches
+                    Layout.fillWidth: true
+                    visible: !page.empty && page.searching && !page.flathubSection
+                             && page.catalog.flathubMatchCount > 0
+                    implicitHeight: flathubMatchesRow.implicitHeight + padding * 2
+                    RowLayout {
+                        id: flathubMatchesRow
+                        anchors.fill: parent
+                        spacing: RoTokens.spaceMd
+                        Kirigami.Icon {
+                            source: "application-vnd.flatpak"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                font.bold: true
+                                wrapMode: Text.WordWrap
+                                text: "Flathub'da " + page.catalog.flathubMatchCount.toLocaleString(Qt.locale("tr_TR"), "f", 0)
+                                      + " uygulama daha"
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                color: page.secondaryText
+                                wrapMode: Text.WordWrap
+                                text: "Ro-ASD ve Fedora depolarında olmayan Flatpak uygulamaları."
+                            }
+                        }
+                        QQC2.Button {
+                            text: "Flathub'da göster"
+                            icon.name: "go-next"
+                            Accessible.name: text
+                            onClicked: page.flathubRequested(page.catalog.searchText)
+                        }
+                    }
+                }
+
                 // Kategori kutuları.
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -293,8 +347,12 @@ Item {
                             delegate: QQC2.AbstractButton {
                                 id: catTile
                                 required property var modelData
-                                readonly property var samples: page.catalog && page.catalog.totalCount >= 0
-                                                               ? page.catalog.sampleIcons(modelData.key, 4) : []
+                                // Örnek simgeler bölüme göre (ana katalog / Flathub) değişir.
+                                readonly property var samples: {
+                                    const section = page.flathubSection
+                                    return page.catalog && page.catalog.totalCount >= 0
+                                        ? page.catalog.sampleIcons(modelData.key, 4) : []
+                                }
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 Layout.preferredHeight: Math.round(Kirigami.Units.gridUnit * 6.5)
@@ -376,7 +434,7 @@ Item {
                 // Ro-ASD seçkisi.
                 AppStrip {
                     Layout.fillWidth: true
-                    visible: !page.empty && page.overview && page.roPicks.length > 0
+                    visible: !page.empty && page.overview && !page.flathubSection && page.roPicks.length > 0
                     title: "Ro-ASD seçkisi"
                     apps: page.roPicks
                     onAppClicked: function(app) { page.appRequested(app) }
@@ -389,7 +447,8 @@ Item {
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
-                        visible: !page.empty && page.overview && page.pickLists[index].length > 0
+                        visible: !page.empty && page.overview && !page.flathubSection
+                                 && page.pickLists[index].length > 0
                         title: modelData.title
                         apps: page.pickLists[index]
                         onAppClicked: function(app) { page.appRequested(app) }
@@ -398,7 +457,7 @@ Item {
 
                 AppStrip {
                     Layout.fillWidth: true
-                    visible: !page.empty && page.overview && page.recentList.length > 0
+                    visible: !page.empty && page.overview && !page.flathubSection && page.recentList.length > 0
                     title: "Son güncellenenler"
                     apps: page.recentList
                     onAppClicked: function(app) { page.appRequested(app) }
@@ -439,7 +498,7 @@ Item {
                             QQC2.Label {
                                 color: page.secondaryText
                                 text: (page.categoryInfo ? page.categoryInfo.count.toLocaleString(Qt.locale("tr_TR"), "f", 0) : "0")
-                                      + " uygulama · " + page.sourceSummary
+                                      + " uygulama · " + (page.flathubSection ? "Flathub" : page.sourceSummary)
                             }
                         }
                         Flow {
@@ -489,11 +548,11 @@ Item {
                         Row {
                             spacing: RoTokens.spaceXs
                             Repeater {
-                                model: [
+                                // Flathub ayrı bölümdür (kenar çubuğu); burada yalnız RPM kaynakları.
+                                model: page.flathubSection ? [] : [
                                     { key: "", label: "Tümü" },
                                     { key: "roasd", label: "Ro-ASD" },
-                                    { key: "fedora", label: "Fedora" },
-                                    { key: "flathub", label: "Flathub" }
+                                    { key: "fedora", label: "Fedora" }
                                 ]
                                 // Seçili kaynak görünür olmalı (alt kategori çipleriyle aynı biçim):
                                 // QQC2.Button'ın "highlighted" durumu Ro stilinde ayırt edilmiyordu ve

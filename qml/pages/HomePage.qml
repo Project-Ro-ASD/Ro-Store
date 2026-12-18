@@ -381,7 +381,7 @@ Item {
                                     level: 1
                                     elide: Text.ElideRight
                                     text: slide.isApp ? slide.app.name
-                                                      : (page.catalog ? page.formatCount(page.catalog.totalCount) : "0")
+                                                      : (page.catalog ? page.formatCount(page.catalog.mainCount) : "0")
                                                         + " uygulama seni bekliyor"
                                 }
                                 QQC2.Label {
@@ -391,7 +391,7 @@ Item {
                                     elide: Text.ElideRight
                                     color: page.secondaryText
                                     text: slide.isApp ? slide.app.summary
-                                                      : "Ro-ASD, Fedora ve Flathub kataloglarına tek yerden göz at."
+                                                      : "Ro-ASD ve Fedora uygulamalarına göz at; Flathub ayrı bölümde."
                                 }
                                 QQC2.Button {
                                     Layout.topMargin: RoTokens.spaceSm

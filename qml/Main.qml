@@ -70,7 +70,10 @@ ApplicationWindow {
     // Sahte katalogda güncelleme sayısı da sahtedir.
     readonly property int shownUpdateCount: root.qaFakeCatalog ? 7 : backgroundUpdates.updateCount
 
-    function openExplore(category, query) {
+    // section: "explore" (Ro-ASD + Fedora, öncelikli) ya da "flathub" (ayrı Flathub bölümü).
+    property string exploreSection: "explore"
+    function openExplore(category, query, section) {
+        root.exploreSection = section === "flathub" ? "flathub" : "explore"
         root.currentCategory = category || ""
         root.exploreRequested(root.currentCategory, query || "")
     }
@@ -100,19 +103,27 @@ ApplicationWindow {
     }
 
     function openSection(section) {
-        if (section !== "explore")
+        if (section !== "explore" && section !== "flathub") {
             root.clearSearch()
+            // Flathub bölümünden çıkınca ana katalog (sayılar, kategoriler) geri gelir.
+            unifiedCatalog.sourceFilter = ""
+            root.exploreSection = "explore"
+        }
         if (section === "home") {
             stackView.pop(null)
             root.currentSection = "home"
             return
         }
         // Keşfet kenar çubuğundan her seçildiğinde genel bakışa döner (aramayı temizler).
-        if (section !== "explore" && root.currentSection === section && stackView.depth === 2)
+        if (section !== "explore" && section !== "flathub"
+                && root.currentSection === section && stackView.depth === 2)
             return
         switch (section) {
         case "explore":
             root.openExplore("", "")
+            break
+        case "flathub":
+            root.openExplore("", "", "flathub")
             break
         case "installed":
             root.pushSection(section, installedSoftwarePageComponent)
@@ -132,8 +143,10 @@ ApplicationWindow {
         const query = topSearch.text.trim()
         // Yeni arama tüm kaynaklarda başlar: kategori sayfasında seçilmiş kaynak ya da
         // alt kategori süzgeci aramaya fark edilmeden taşınıp "sonuç yok" gösteriyordu.
+        // Flathub bölümündeyken arama o bölümde kalır.
         if (unifiedCatalog.searchText.length === 0 && query.length > 0) {
-            unifiedCatalog.sourceFilter = ""
+            if (!unifiedCatalog.flathubSection)
+                unifiedCatalog.sourceFilter = ""
             unifiedCatalog.subcategory = ""
         }
         unifiedCatalog.searchText = query
@@ -185,7 +198,7 @@ ApplicationWindow {
     }
 
     // Kenar çubuğu kategorileri: [{key, name, icon, count}].
-    readonly property var sidebarCategories: unifiedCatalog.categoryList
+    readonly property var sidebarCategories: unifiedCatalog.mainCategoryList
 
     // Ana sayfa başlatıcı ızgarası: kurulu RPM uygulamaları + Flatpak uygulamaları.
     // Simgeler, katalogda eşleşen kayıttan (varsa) alınır.
@@ -245,6 +258,7 @@ ApplicationWindow {
 
     onExploreRequested: function(category, query) {
         unifiedCatalog.subcategory = ""
+        unifiedCatalog.sourceFilter = root.exploreSection === "flathub" ? "flathub" : ""
         unifiedCatalog.category = category
         topSearch.text = query
         unifiedCatalog.searchText = query
@@ -256,7 +270,7 @@ ApplicationWindow {
         const top = stackView.currentItem
         if (!(top && top.isExplore === true))
             root.showSectionPage(explorePageComponent)
-        root.currentSection = "explore"
+        root.currentSection = unifiedCatalog.flathubSection ? "flathub" : "explore"
     }
 
     // Konum çubuğundaki ilk öğe: Keşfet ya da Ana sayfa.
@@ -1240,7 +1254,8 @@ ApplicationWindow {
             currentCategory: root.currentCategory
             categories: root.sidebarCategories
             installedCount: root.installedBadgeCount
-            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.totalCount : -1
+            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.mainCount : -1
+            flathubCount: unifiedCatalog.flathubCount > 0 ? unifiedCatalog.flathubCount : -1
             updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
@@ -1327,7 +1342,7 @@ ApplicationWindow {
                     text: "Tümü"
                     icon.name: "view-grid"
                     width: implicitWidth
-                    onClicked: root.openExplore("", "")
+                    onClicked: root.openExplore("", "", root.exploreSection)
                 }
                 Repeater {
                     model: unifiedCatalog.categoryList
@@ -1336,7 +1351,7 @@ ApplicationWindow {
                         text: modelData.name
                         icon.name: modelData.icon
                         width: implicitWidth
-                        onClicked: root.openExplore(modelData.key, "")
+                        onClicked: root.openExplore(modelData.key, "", root.exploreSection)
                     }
                 }
             }
@@ -1403,7 +1418,8 @@ ApplicationWindow {
             currentCategory: root.currentCategory
             categories: root.sidebarCategories
             installedCount: root.installedBadgeCount
-            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.totalCount : -1
+            exploreCount: unifiedCatalog.totalCount > 0 ? unifiedCatalog.mainCount : -1
+            flathubCount: unifiedCatalog.flathubCount > 0 ? unifiedCatalog.flathubCount : -1
             updateCount: root.shownUpdateCount
             transactionManager: transactionManager
             flatpak: flatpakManager
@@ -1428,7 +1444,8 @@ ApplicationWindow {
                    && !rpmSearchModel.loading && rpmSearchModel.error.length === 0
                    ? rpmSearchModel.totalResults : -1)
             onAppRequested: function(app) { root.openPreview(app) }
-            onCategoryRequested: function(category) { root.openExplore(category, "") }
+            onCategoryRequested: function(category) { root.openExplore(category, "", root.exploreSection) }
+            onFlathubRequested: function(query) { root.openExplore("", query, "flathub") }
             onAllPackagesRequested: function(query) {
                 stackView.push(fedoraCatalogComponent, {initialQuery: query})
             }
