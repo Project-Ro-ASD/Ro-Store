@@ -1,4 +1,5 @@
 #include "FedoraPackageModel.h"
+#include "AppStreamHelpers.h"
 
 #include <QProcess>
 #include <QRegularExpression>
@@ -615,7 +616,8 @@ void FedoraPackageModel::notifyMetadataUpdated()
 }
 
 #ifdef RO_STORE_HAS_APPSTREAM
-namespace {
+// AppStreamHelpers.h: Flathub kataloğu (UnifiedCatalogFeeder) de aynı dönüşümleri kullanır.
+namespace AppStreamHelpers {
 // Prefer locally installed/cached icon files. Remote AppStream icons are not
 // fetched implicitly: an unavailable image must fall back to the text avatar.
 // Render the upstream AppStream markup as plain text, so package descriptions
@@ -702,13 +704,47 @@ QString appStreamIconSource(const AppStream::Component &component)
     }
     return {};
 }
-}
+} // namespace AppStreamHelpers
+using namespace AppStreamHelpers;
 #endif
 
-void FedoraPackageModel::startMetadataLoad()
+void FedoraPackageModel::watchForCatalog()
 {
 #ifdef RO_STORE_HAS_APPSTREAM
-    const bool cached = loadMetadataCache();
+    if (m_catalogWatcher)
+        return;
+    m_catalogWatcher = new QFileSystemWatcher(this);
+    // libdnf5-plugin-appstream depo verisini /var/cache/swcatalog altına yazar (dnf5 ya da
+    // dnf5daemon depoları her yüklediğinde); appstream-data /usr/share/swcatalog'a.
+    for (const QString &dir : {QStringLiteral("/var/cache/swcatalog/xml"),
+                               QStringLiteral("/var/cache/swcatalog"),
+                               QStringLiteral("/usr/share/swcatalog/xml"),
+                               QStringLiteral("/usr/share/swcatalog")})
+        if (QFileInfo(dir).isDir())
+            m_catalogWatcher->addPath(dir);
+    // Dosyalar yazılırken birkaç kez tetiklenir: son olaydan 5 sn sonra bir kez yükle.
+    auto *debounce = new QTimer(m_catalogWatcher);
+    debounce->setSingleShot(true);
+    debounce->setInterval(5000);
+    connect(debounce, &QTimer::timeout, this, [this] { startMetadataLoad(true); });
+    connect(m_catalogWatcher, &QFileSystemWatcher::directoryChanged, debounce,
+            qOverload<>(&QTimer::start));
+    // İzlenecek dizin hiç yoksa ya da olay kaçarsa: 10 dakikada bir, en çok 6 kez dene.
+    auto *retry = new QTimer(m_catalogWatcher);
+    retry->setInterval(10 * 60 * 1000);
+    connect(retry, &QTimer::timeout, this, [this, retry] {
+        if (++m_catalogRetries > 6)
+            retry->stop();
+        startMetadataLoad(true);
+    });
+    retry->start();
+#endif
+}
+
+void FedoraPackageModel::startMetadataLoad(bool ignoreCache)
+{
+#ifdef RO_STORE_HAS_APPSTREAM
+    const bool cached = !ignoreCache && loadMetadataCache();
     if (cached && QFileInfo(metadataCachePath()).lastModified().secsTo(
                       QDateTime::currentDateTime()) < 6 * 60 * 60)
         return;
@@ -760,8 +796,13 @@ void FedoraPackageModel::startMetadataLoad()
             }
         }
         if (next.isEmpty()) {
-            qWarning() << "APPSTREAM RPM METADATA EMPTY; keeping existing catalog";
+            qWarning() << "APPSTREAM RPM METADATA EMPTY; keeping existing catalog, waiting for catalog data";
+            watchForCatalog();
             return;
+        }
+        if (m_catalogWatcher) {
+            m_catalogWatcher->deleteLater();
+            m_catalogWatcher = nullptr;
         }
         applyMetadata(std::move(next), true);
         saveMetadataCache();

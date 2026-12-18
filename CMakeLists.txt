@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.4.0
+    VERSION 1.4.1
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -45,6 +45,7 @@ qt_add_executable(ro-store
     src/FedoraPackageModel.cpp
     src/UnifiedCatalogModel.h
     src/UnifiedCatalogModel.cpp
+    src/AppStreamHelpers.h
     src/UnifiedCatalogFeeder.h
     src/UnifiedCatalogFeeder.cpp
     src/InstalledRpmModel.h

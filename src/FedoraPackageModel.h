@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QFileSystemWatcher>
 #include <QPointer>
 #include <QHash>
 #include <QProcess>
@@ -99,7 +100,10 @@ private:
     void rebuildResults();
     void setLoading(bool value);
     void setError(const QString &text);
-    void startMetadataLoad();
+    void startMetadataLoad(bool ignoreCache = false);
+    // AppStream kataloğu boşsa (libdnf5-plugin-appstream verisi henüz inmediyse) katalog
+    // dizinlerini izler; veri gelince yeniden yükler.
+    void watchForCatalog();
     void notifyMetadataUpdated();
     struct AppMetadata {
         QString title;
@@ -123,6 +127,8 @@ private:
     QHash<QString, AppMetadata> m_metadataByPackage;
     QVector<int> m_matching;
     QPointer<QProcess> m_process;
+    QPointer<QFileSystemWatcher> m_catalogWatcher;
+    int m_catalogRetries = 0;
     QStringList m_sources = { QStringLiteral("Tümü") };
     QString m_sourceFilter = QStringLiteral("Tümü");
     QStringList m_categories = { QStringLiteral("Tümü") };
