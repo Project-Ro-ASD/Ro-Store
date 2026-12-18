@@ -92,7 +92,16 @@ ApplicationWindow {
             stackView.push(component, properties || {}, StackView.Immediate)
     }
 
+    // Bölüm ya da dışarıdan açılan sayfaya geçerken eski arama metni kutuda kalmasın.
+    function clearSearch() {
+        searchDebounce.stop()
+        topSearch.text = ""
+        unifiedCatalog.searchText = ""
+    }
+
     function openSection(section) {
+        if (section !== "explore")
+            root.clearSearch()
         if (section === "home") {
             stackView.pop(null)
             root.currentSection = "home"
@@ -533,6 +542,7 @@ ApplicationWindow {
     // .rpm / .flatpakref / .flatpakrepo → önce bilgi, sonra kullanıcı onayı; kendiliğinden kurulmaz.
     function openComponentLink(componentId, packageNames, flatpakId, query, resolved) {
         root.bringToFront()
+        root.clearSearch()
         if (previewDrawer.opened)
             previewDrawer.close()
         // Katalog henüz yüklenmediyse (soğuk başlangıç) en çok 20 sn bekle.

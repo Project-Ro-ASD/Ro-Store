@@ -2,11 +2,10 @@
 Description=Ro-Store günlük güncelleme denetimi
 
 [Timer]
-# Girişten kısa süre sonra (bekleyen güncelleme ve önceki yeniden başlatmanın sonucu) ve günlük.
+# Girişten kısa süre sonra (bekleyen güncelleme ve önceki yeniden başlatmanın sonucu), sonra
+# her gün. RandomizedDelaySec kullanılmaz: girişteki denetimi de bir saate kadar geciktiriyordu.
 OnStartupSec=3min
-OnCalendar=daily
-RandomizedDelaySec=1h
-Persistent=true
+OnUnitActiveSec=1d
 
 [Install]
 WantedBy=timers.target
