@@ -246,6 +246,10 @@ PackageTransactionManager::PackageTransactionManager(
                 }
                 m_activeTransaction->appendTechnicalLog(QStringLiteral(
                     "İndirme tamamlandı, şimdi RPM aşamasına geçiliyor."));
+                // RPM aşamasından önce kalıcı kurtarma kaydı (yerel kurulum yolundaki gibi).
+                persistPendingExecution();
+                if (m_outcomeUncertain)
+                    return;
                 m_rpmPhaseStarted = true;
                 advanceDownloadProgress(100);   // indirme bitti: ölçekte 90'a ulaş
                 m_activeTransaction->setState(PackageTransaction::State::Running);
@@ -1435,7 +1439,7 @@ void PackageTransactionManager::executeActive()
     );
 
     m_activeTransaction->appendTechnicalLog(QStringLiteral(
-        "İndirme ayrı süreçte başlatılıyor. İptal, bu süreci anında durdurur."));
+        "Paketler DNF5 ile imzalı depolardan indiriliyor (yalnız indirme)."));
     // Do not create the RPM-execution journal until downloaded packages
     // have passed the second verified, offline-only dependency resolution.
     m_downloadOnlyPhase = true;
@@ -1450,7 +1454,11 @@ void PackageTransactionManager::executeActive()
         m_activeTransaction->setState(PackageTransaction::State::Running);
         m_backend->executeResolvedTransaction(false);
     } else {
-        startControlledDownload();
+        // İndirmeyi dnf5daemon yapar: imzalı depo paketleri "güvenilir işlem" sayılır ve
+        // wheel kullanıcısına parola sorulmaz (org.rpm.dnf.v0.rules). Yalnız indirme Polkit
+        // istemez; ilerleme download_* sinyallerinden gelir. Ro-Store'un kendi indirip yerel
+        // dosyadan kurması her kurulumda "güvenilmeyen paket" parolası istiyordu.
+        m_backend->executeResolvedTransaction(true);
     }
 }
 
@@ -1508,6 +1516,12 @@ void PackageTransactionManager::cancelTransaction(QObject *transactionObject)
     if (m_controlledDownload && m_controlledDownload->state() != QProcess::NotRunning) {
         m_controlledProcessKilled = true;
         m_controlledDownload->kill();
+        return;
+    }
+    if (m_backend && m_backend->busy()) {
+        // dnf5daemon indiriyor: iptali o yapar; sonuç yürütme-hatası/bitti işleyicisinde
+        // (m_cancelRequested) iptal olarak kapanır.
+        m_backend->cancelTransaction();
         return;
     }
     // A race with an already completed download is safe: local RPM

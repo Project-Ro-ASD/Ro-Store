@@ -29,6 +29,8 @@ constexpr auto kDnfService = "org.rpm.dnf.v0";
 constexpr auto kDnfRoot = "/org/rpm/dnf/v0";
 constexpr auto kSessionManager = "org.rpm.dnf.v0.SessionManager";
 constexpr auto kOfflineInterface = "org.rpm.dnf.v0.Offline";
+// Polkit onayı isteyebilen çağrılar: kullanıcı parolayı girene kadar bekle.
+constexpr int kInteractiveTimeoutMs = 15 * 60 * 1000;
 
 void closeOfflineSession(const QString &path)
 {
@@ -142,6 +144,8 @@ void clean(QObject *owner, std::function<void(const QString &)> callback)
             callback(QStringLiteral("DNF5 çevrimdışı arayüzü açılamadı."));
             return;
         }
+        // Polkit parola penceresi açık kalabilir: varsayılan 25 sn yanıt süresi yetmez.
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("clean_with_options"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), owner);
@@ -183,6 +187,7 @@ void scheduleForNextBoot(QObject *owner, std::function<void(const QString &)> ca
         const QString path = session.value().path();
         QDBusInterface offline(QString::fromLatin1(kDnfService), path,
             QString::fromLatin1(kOfflineInterface), QDBusConnection::systemBus());
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("schedule_for_next_boot"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), owner);
@@ -807,6 +812,8 @@ void SystemOfflineUpgrade::discardPreparedOffline()
             emit changed();
             return;
         }
+        // Polkit parola penceresi açık kalabilir: varsayılan 25 sn yanıt süresi yetmez.
+        offline.setTimeout(kInteractiveTimeoutMs);
         auto *watcher = new QDBusPendingCallWatcher(
             offline.asyncCall(QStringLiteral("clean_with_options"),
                               QVariantMap{{QStringLiteral("interactive"), true}}), this);

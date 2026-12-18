@@ -1829,6 +1829,8 @@ void Dnf5Backend::prepareLocalRpmTransaction(
         // No repository query is requested here: DNF5 imports the local RPMs
         // as cmdline packages. Any newly introduced remote dependency below
         // is rejected before do_transaction is ever called.
+        // Yerel paketler Polkit onayı ister (parola penceresi): 25 sn varsayılan süre yetmez.
+        rpm.setTimeout(15 * 60 * 1000);
         auto *markWatcher = new QDBusPendingCallWatcher(
             rpm.asyncCall(QStringLiteral("install"), localRpmPaths, QVariantMap{}), this);
         connect(markWatcher, &QDBusPendingCallWatcher::finished, this,
