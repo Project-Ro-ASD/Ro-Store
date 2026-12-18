@@ -25,7 +25,7 @@ Item {
     }
     readonly property bool userFlathubReady: flatpak
         && flatpak.isRemoteEnabled("user", "flathub")
-    property string selectedScope: "user"
+    property string selectedScope: flatpak && flatpak.flathubScope.length > 0 ? flatpak.flathubScope : "user"
     property string selectedRemote: "flathub"
     property string requestedAction: ""
     property string requestedId: ""
@@ -81,7 +81,7 @@ Item {
     }
     function request(action, row) {
         // Kurma yalnız kullanıcı kapsamındaki Flathub'dan; kaldırma ve güncelleme her kapsamda.
-        if (page.blocked || (action === "install" && (row.scope !== "user" || (row.origin || "") !== "flathub"))) return
+        if (page.blocked || (action === "install" && (row.scope !== flatpak.flathubScope || (row.origin || "") !== "flathub"))) return
         requestedAction = action
         requestedScope = row.scope || selectedScope
         requestedId = row.id || ""
@@ -352,7 +352,9 @@ Item {
         }
         Rectangle {
             Layout.fillWidth: true
+            // Sistemde Flathub açıksa (Ro-ASD varsayılanı) kullanıcı deposu eklemeye gerek yok.
             visible: page.tab === "sources" && page.selectedScope === "user"
+                     && flatpak.flathubScope !== "system"
             implicitHeight: userRemoteColumn.implicitHeight + metrics.spaceLarge * 2
             radius: metrics.radiusPanel
             color: palette.base
@@ -544,7 +546,7 @@ Item {
                                 Layout.preferredHeight: Math.max(40, metrics.fontPx(40))
                                 visible: page.tab === "catalog"
                                 text: cell.installed ? "Çalıştır" : "Kur"
-                                enabled: cell.modelData.scope === "user" && cell.modelData.origin === "flathub" && (cell.installed ? !flatpak.busy : (!page.blocked && flatpak.isCatalogApp(cell.modelData.scope, cell.modelData.origin, cell.modelData.id)))
+                                enabled: cell.modelData.scope === flatpak.flathubScope && cell.modelData.origin === "flathub" && (cell.installed ? !flatpak.busy : (!page.blocked && flatpak.isCatalogApp(cell.modelData.scope, cell.modelData.origin, cell.modelData.id)))
                                 accented: enabled
                                 onClicked: {
                                     if (cell.installed)

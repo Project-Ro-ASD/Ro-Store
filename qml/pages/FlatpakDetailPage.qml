@@ -65,10 +65,17 @@ Item {
         return flatpak ? flatpak.hasUpdate(appData.scope || "", appData.id || "") : false
     }
     // QA sahte kataloğunda (qaInfo) uygulama gerçek Flatpak kataloğunda yoktur; görünümü denemek için kurulabilir sayılır.
-    readonly property bool installable: userFlathub && (qaInfo !== null
+    readonly property bool installable: flathubApp && (qaInfo !== null
         || (flatpak && flatpak.isCatalogApp(appData.scope || "", appData.origin || "", appData.id || "")))
-    readonly property bool userFlathub: appData.scope === "user" && appData.origin === "flathub"
+    // Kurulabilir Flathub uygulaması: katalogun okunduğu Flathub deposundan (sistem ya da kullanıcı).
+    readonly property bool flathubApp: appData.origin === "flathub" && !!flatpak
+                                       && flatpak.flathubScope.length > 0
+                                       && (appData.scope || "") === flatpak.flathubScope
     readonly property bool blocked: !flatpak || flatpak.busy || flatpak.loading || flatpak.outcomeUnknown
+    // Kurtarma yalnız işlem bittiği halde sonuç doğrulanamadıysa gerekir (işlem sürerken
+    // güvenlik kaydı bilerek açıktır).
+    readonly property bool recoveryNeeded: !!flatpak && flatpak.outcomeUnknown && !flatpak.busy
+                                           && !flatpak.verifying && !flatpak.loading
     // Kur düğmesi kurulu olmayan her uygulamada görünür; koşullar sağlanmıyorsa
     // devre dışı kalır ve nedeni düğmenin altında yazılır (düğmeyi gizlemek
     // kullanıcıya "bu uygulama kurulamaz" yerine hiçbir ipucu vermiyordu).
@@ -77,12 +84,15 @@ Item {
             return ""
         if (!flatpak)
             return "Flatpak arka ucu hazır değil."
-        if (!userFlathub)
-            return "Yalnızca kullanıcı kapsamındaki Flathub uygulamaları kurulabilir."
+        if (!flathubApp)
+            return "Flathub deposu açık değil; Ayarlar > Depolar'dan açabilirsiniz."
+        // İşlem sürerken güvenlik kaydı bilerek açıktır: "kurtarma" uyarısı yalnız işlem
+        // bittikten sonra sonuç doğrulanamadıysa gösterilir.
+        if (flatpak.busy || flatpak.verifying)
+            return flatpak.operationName.indexOf(appData.id || "~") >= 0
+                ? "Kuruluyor…" : "Başka bir Flatpak işlemi sürüyor."
         if (flatpak.outcomeUnknown)
             return "Güvenlik kilidi etkin; önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
-        if (flatpak.busy)
-            return "Başka bir Flatpak işlemi sürüyor."
         if (!installable)
             return flatpak.loading ? "Flathub kataloğu okunuyor, birazdan kurulabilir."
                                    : "Bu öğe seçili uygulama kataloğunda doğrulanmadı."
@@ -144,7 +154,7 @@ Item {
     // her kapsam ve depodan kurulu uygulamalar (sistem kapsamında flatpak Polkit onayı ister).
     function actionAllowed(action) {
         if (blocked || !appData.id) return false
-        if (action === "install") return userFlathub && installable && permissionsReady
+        if (action === "install") return flathubApp && installable && permissionsReady
         if (action === "uninstall") return installed
         if (action === "update") return installed && updatable
         return false
@@ -231,7 +241,7 @@ Item {
         return permissionsReady && text.length > 0 ? text.split(" · ") : []
     }
     // İzin bölümü yalnız bilgi varsa (okunuyor / okundu / okunamadı) gösterilir.
-    readonly property bool permissionsKnown: userFlathub
+    readonly property bool permissionsKnown: (flathubApp || installed) && appData.origin === "flathub"
         && (permissions.status === "loading" || permissions.status === "ready"
             || permissions.status === "error")
 
@@ -355,12 +365,12 @@ Item {
                 Layout.fillWidth: true
                 warning: true
                 iconName: "dialog-warning"
-                text: page.flatpak && page.flatpak.outcomeUnknown
+                text: page.recoveryNeeded
                       ? "Güvenlik kilidi etkin. Önce Flatpak ekranındaki kurtarma denetimini tamamlayın."
                       : ""
             },
             Button {
-                visible: page.flatpak && page.flatpak.outcomeUnknown
+                visible: page.recoveryNeeded
                 text: "Flatpak ekranını aç"
                 icon.name: "go-next"
                 Accessible.name: "Kurtarma denetimi için Flatpak ekranını aç"

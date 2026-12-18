@@ -43,6 +43,10 @@ class FlatpakManager : public QObject
     Q_PROPERTY(int permissionsRevision READ permissionsRevision NOTIFY changed)
     Q_PROPERTY(int inventoryRevision READ inventoryRevision NOTIFY inventoryChanged)
     Q_PROPERTY(bool updatingAll READ updatingAll NOTIFY changed)
+    // Kurulumda kullanılan Flathub deposunun kapsamı: sistemde açık Flathub varsa "system"
+    // (Ro-ASD Flathub'ı sistemle birlikte açık getirir), yoksa kullanıcı deposu "user",
+    // hiçbiri yoksa boş.
+    Q_PROPERTY(QString flathubScope READ flathubScope NOTIFY changed)
 
 public:
     explicit FlatpakManager(QObject *parent = nullptr);
@@ -101,6 +105,12 @@ public:
     // Sonuç descriptorInspected ile gelir; onaydan sonra applyInspected uygular.
     Q_INVOKABLE void inspectDescriptor(const QString &source);
     Q_INVOKABLE void applyInspected();
+    // Flathub'ın AppStream verisini (ad, özet, kategori, simge) indirir/tazeler:
+    // `flatpak update --appstream flathub`. Uygulama değiştirmez; Polkit
+    // org.freedesktop.Flatpak.appstream-update parolasızdır. Bitince appstreamRefreshed.
+    Q_INVOKABLE void refreshAppstream(const QString &scope);
+    // Flathub AppStream dosyası (yoksa boş).
+    static QString appstreamFile(const QString &scope);
     Q_INVOKABLE void addFlathubUser();
     Q_INVOKABLE void launch(const QString &scope, const QString &appId);
     // Yalnız testler için: değişiklik işlemi güvenlik zaman aşımı (varsayılan 45 dk).
@@ -109,12 +119,14 @@ public:
     Q_INVOKABLE void acknowledgeRecovery();
 
     bool updatingAll() const { return m_updateAllRunning; }
+    QString flathubScope() const;
 
 signals:
     void changed();
     // kind: "ref" ya da "repo"; ok=false ise error doludur. Ayrıca name, title, url,
     // branch, homepage, remoteName, isFlathub, isRuntime.
     void descriptorInspected(const QVariantMap &info);
+    void appstreamRefreshed(bool success);
     // Inventory updates only: artwork/metadata must not reset the app list.
     void inventoryChanged();
 
@@ -216,4 +228,5 @@ private:
     QList<QPair<QString, QString>> m_followUps;   // (işlem, kapsam): updateAll zinciri
     bool m_updateAllRunning = false;              // zincirin son adımı doğrulanana dek
     QVariantMap m_inspected;                      // son okunan .flatpakref/.flatpakrepo
+    QPointer<QProcess> m_appstreamProcess;
 };

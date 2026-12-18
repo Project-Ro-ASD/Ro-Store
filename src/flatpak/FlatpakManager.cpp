@@ -17,6 +17,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QDebug>
+#include <QSysInfo>
 #include <QTimer>
 #include <QSocketNotifier>
 #include <utility>
@@ -367,8 +369,8 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
         QStringLiteral("update"), QStringLiteral("update-all"), QStringLiteral("remove-unused"),
         QStringLiteral("install-ref"), QStringLiteral("add-remote")};
     static const QStringList systemKinds = {
-        QStringLiteral("uninstall"), QStringLiteral("update"), QStringLiteral("update-all"),
-        QStringLiteral("remove-unused")};
+        QStringLiteral("install"), QStringLiteral("uninstall"), QStringLiteral("update"),
+        QStringLiteral("update-all"), QStringLiteral("remove-unused")};
     if (!(scope == QStringLiteral("user") ? userKinds : systemKinds).contains(kind)) {
         fail(QStringLiteral("Bu Flatpak işlemi bu kapsamda desteklenmiyor."));
         return false;
@@ -433,9 +435,18 @@ bool FlatpakManager::startMutation(const QString &kind, const QString &scope,
     runTask(Task{kind, args, 0, true});
     return true;
 }
+QString FlatpakManager::flathubScope() const {
+    if (isRemoteEnabled(QStringLiteral("system"), QStringLiteral("flathub")))
+        return QStringLiteral("system");
+    if (isRemoteEnabled(QStringLiteral("user"), QStringLiteral("flathub")))
+        return QStringLiteral("user");
+    return {};
+}
 void FlatpakManager::install(const QString &scope, const QString &remote, const QString &id) {
-    if (scope != QStringLiteral("user") || remote != QStringLiteral("flathub")) {
-        fail(QStringLiteral("Yalnızca kullanıcı kapsamındaki Flathub uygulamaları kurulabilir."));
+    // Flathub kataloğundan, katalogun okunduğu kapsama kurulur (sistemde Flathub açıksa
+    // sistem kapsamı: wheel kullanıcısına Polkit parolasız izin verir, diğerlerine sorar).
+    if (remote != QStringLiteral("flathub") || scope.isEmpty() || scope != flathubScope()) {
+        fail(QStringLiteral("Yalnızca açık Flathub deposundaki uygulamalar kurulabilir."));
         return;
     }
     if (!safeScope(scope) || !safeRemote(remote) || !safeAppId(id) || !hasRemote(scope, remote) || !isCatalogApp(scope, remote, id)) {
@@ -662,6 +673,49 @@ void FlatpakManager::applyInspected() {
                       {QStringLiteral("--user"), QStringLiteral("remote-add"), QStringLiteral("--if-not-exists"),
                        QStringLiteral("--from"), name, path});
     }
+}
+QString FlatpakManager::appstreamFile(const QString &scope) {
+    const QString arch = QSysInfo::currentCpuArchitecture() == QStringLiteral("arm64")
+        ? QStringLiteral("aarch64") : QStringLiteral("x86_64");
+    const QString base = scope == QStringLiteral("system")
+        ? QStringLiteral("/var/lib/flatpak")
+        : QDir::homePath() + QStringLiteral("/.local/share/flatpak");
+    for (const QString &name : {QStringLiteral("appstream.xml.gz"), QStringLiteral("appstream.xml")}) {
+        const QString path = base + QStringLiteral("/appstream/flathub/") + arch
+                             + QStringLiteral("/active/") + name;
+        if (QFileInfo::exists(path))
+            return path;
+    }
+    return {};
+}
+void FlatpakManager::refreshAppstream(const QString &scope) {
+    if (!m_available || !safeScope(scope) || m_appstreamProcess
+        || !isRemoteEnabled(scope, QStringLiteral("flathub")))
+        return;
+    auto *process = new QProcess(this);
+    m_appstreamProcess = process;
+    process->setProgram(m_program);
+    process->setArguments({scoped(scope), QStringLiteral("update"), QStringLiteral("--appstream"),
+                           QStringLiteral("--noninteractive"), QStringLiteral("flathub")});
+    process->setStandardInputFile(QProcess::nullDevice());
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
+        process->deleteLater();
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        if (!ok)
+            qWarning() << "FLATHUB APPSTREAM UPDATE FAILED:" << code << process->readAll().right(300);
+        emit appstreamRefreshed(ok);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        process->deleteLater();
+        emit appstreamRefreshed(false);
+    });
+    QTimer::singleShot(10 * 60 * 1000, process, [process] {
+        if (process->state() != QProcess::NotRunning) process->kill();
+    });
+    process->start();
 }
 void FlatpakManager::addFlathubUser() {
     if (hasRemote(QStringLiteral("user"), QStringLiteral("flathub"))) {
@@ -1158,7 +1212,7 @@ QVariantMap FlatpakManager::permissionInfo(const QString &appId) const
 void FlatpakManager::requestPermissions(const QString &scope, const QString &remote,
                                         const QString &appId)
 {
-    if (!m_available || scope != QStringLiteral("user")
+    if (!m_available || !safeScope(scope)
         || remote != QStringLiteral("flathub") || !safeAppId(appId)
         || (m_permissionsCache.contains(appId)
             && m_permissionsCache.value(appId).value(QStringLiteral("status"))
@@ -1174,9 +1228,9 @@ void FlatpakManager::requestPermissions(const QString &scope, const QString &rem
     m_permissionProcesses.insert(process);
     process->setProgram(m_program);
     process->setArguments(isInstalled(scope, appId)
-        ? QStringList{QStringLiteral("info"), QStringLiteral("--user"),
+        ? QStringList{QStringLiteral("info"), scoped(scope),
                       QStringLiteral("--show-permissions"), appId}
-        : QStringList{QStringLiteral("remote-info"), QStringLiteral("--user"),
+        : QStringList{QStringLiteral("remote-info"), scoped(scope),
                       QStringLiteral("--show-metadata"), remote, appId});
     connect(process, &QProcess::errorOccurred, this,
             [this, process, appId](QProcess::ProcessError error) {

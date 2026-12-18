@@ -37,7 +37,7 @@ Item {
         if (query.length >= 2) {
             for (let i = 0; i < rows.length && found.length < 80; ++i) {
                 const app = rows[i]
-                if (app.scope !== "user" || app.origin !== "flathub") continue
+                if (app.scope !== flatpak.flathubScope || app.origin !== "flathub") continue
                 if (!flatpak.isRemoteEnabled(app.scope, app.origin)) continue
                 if (((app.name || "") + " " + (app.id || "") + " " +
                      (app.summary || "")).toLocaleLowerCase().indexOf(query) >= 0)
@@ -66,14 +66,9 @@ Item {
         function onInventoryChanged() {
             page.updateFlatpakResults()
             if (!page.pendingFlatpakCatalog || page.flatpak.loading) return
-            const sources = page.flatpak.sources
-            for (let i = 0; i < sources.length; ++i) {
-                if (sources[i].scope === "user" && sources[i].name === "flathub"
-                        && sources[i].enabled) {
-                    page.pendingFlatpakCatalog = false
-                    page.flatpak.loadCatalog("user", "flathub")
-                    return
-                }
+            if (page.flatpak.flathubScope.length > 0) {
+                page.pendingFlatpakCatalog = false
+                page.flatpak.loadCatalog(page.flatpak.flathubScope, "flathub")
             }
         }
     }
@@ -153,8 +148,8 @@ Item {
         Label {
             Layout.fillWidth: true
             visible: page.flatpak && !page.flatpak.loading
-                     && !page.flatpak.hasRemote("user", "flathub")
-            text: "Kullanıcı Flathub kaynağı etkin değil. Flatpak bölümünden ekleyebilirsiniz."
+                     && page.flatpak.flathubScope.length === 0
+            text: "Flathub kaynağı etkin değil. Flatpak bölümünden ekleyebilirsiniz."
             wrapMode: Text.WordWrap
             color: palette.windowText
         }

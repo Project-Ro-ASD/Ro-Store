@@ -6,6 +6,16 @@
 #include "UnifiedCatalogModel.h"
 #include "flatpak/FlatpakManager.h"
 
+#ifdef RO_STORE_HAS_APPSTREAM
+#include "AppStreamHelpers.h"
+#include "AppStreamPoolGuard.h"
+#include <AppStreamQt/developer.h>
+#include <AppStreamQt/pool.h>
+#endif
+
+#include <QDateTime>
+#include <QDebug>
+#include <QFileInfo>
 #include <QSet>
 #include <QSysInfo>
 #include <algorithm>
@@ -91,7 +101,9 @@ void UnifiedCatalogFeeder::setFlatpak(FlatpakManager *manager)
                 schedule(false, false, catalogMoved, installedMoved);
         });
         connect(m_flatpak, &FlatpakManager::inventoryChanged, this,
-                [this]() { requestFlathubCatalog(); });
+                [this]() { requestFlathubCatalog(); ensureFlathubMetadata(); });
+        connect(m_flatpak, &FlatpakManager::appstreamRefreshed, this,
+                [this](bool) { loadFlathubMetadata(); });
     }
     emit flatpakChanged();
     schedule(false, false, true, true);
@@ -232,15 +244,93 @@ void UnifiedCatalogFeeder::loadQaSample()
 
 void UnifiedCatalogFeeder::requestFlathubCatalog()
 {
-    // Katalog boşsa ve kullanıcı deposunda Flathub açıksa bir kez yükle (salt okunur
+    // Katalog boşsa ve Flathub (sistem ya da kullanıcı deposu) açıksa bir kez yükle (salt okunur
     // `flatpak remote-ls`; hiçbir kurulum yapmaz).
     if (m_flathubRequested || !m_flatpak || m_flatpak->loading() || m_flatpak->busy()
         || !m_flatpak->catalog().isEmpty())
         return;
-    if (!m_flatpak->isRemoteEnabled(QStringLiteral("user"), QStringLiteral("flathub")))
+    const QString scope = m_flatpak->flathubScope();
+    if (scope.isEmpty())
         return;
     m_flathubRequested = true;
-    m_flatpak->loadCatalog(QStringLiteral("user"), QStringLiteral("flathub"));
+    m_flatpak->loadCatalog(scope, QStringLiteral("flathub"));
+}
+
+UnifiedCatalogFeeder::~UnifiedCatalogFeeder()
+{
+#ifdef RO_STORE_HAS_APPSTREAM
+    // Eşzamansız AppStream yüklemesi sürerken yok edilirse çökmesin.
+    AppStreamPoolGuard::releasePoolsSafely(this);
+#endif
+}
+
+void UnifiedCatalogFeeder::ensureFlathubMetadata()
+{
+    if (!m_flatpak || m_qaSample || m_qaEmpty)
+        return;
+    const QString scope = m_flatpak->flathubScope();
+    if (scope.isEmpty())
+        return;
+    const QString file = FlatpakManager::appstreamFile(scope);
+    const bool stale = file.isEmpty()
+        || QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 60 * 60;
+    if (stale && !m_appstreamRefreshRequested) {
+        m_appstreamRefreshRequested = true;
+        m_flatpak->refreshAppstream(scope);   // bitince loadFlathubMetadata
+        if (file.isEmpty())
+            return;
+    }
+    if (!file.isEmpty() && file != m_flathubMetaFile)
+        loadFlathubMetadata();
+}
+
+void UnifiedCatalogFeeder::loadFlathubMetadata()
+{
+#ifdef RO_STORE_HAS_APPSTREAM
+    if (!m_flatpak || m_flathubMetaLoading)
+        return;
+    const QString file = FlatpakManager::appstreamFile(m_flatpak->flathubScope());
+    if (file.isEmpty())
+        return;
+    m_flathubMetaLoading = true;
+    auto *pool = AppStreamPoolGuard::createPool(this);
+    pool->setFlags(AppStream::Pool::Flags(AppStream::Pool::FlagLoadFlatpak));
+    connect(pool, &AppStream::Pool::loadFinished, this, [this, pool, file](bool success) {
+        m_flathubMetaLoading = false;
+        if (!success) {
+            qWarning() << "FLATHUB APPSTREAM UNAVAILABLE:" << pool->lastError();
+            return;
+        }
+        QHash<QString, FlathubMeta> next;
+        for (const auto &component : pool->components()) {
+            if (component.kind() != AppStream::Component::KindDesktopApp)
+                continue;
+            QString id = component.id();
+            if (id.endsWith(QStringLiteral(".desktop")))
+                id.chop(8);
+            FlathubMeta meta;
+            meta.name = component.name().trimmed();
+            meta.summary = component.summary().simplified();
+            meta.description = AppStreamHelpers::appStreamPlainDescription(component);
+            meta.developer = component.developer().name().trimmed();
+            meta.categories = component.categories();
+            meta.screenshotCount = AppStreamHelpers::appStreamScreenshots(component).size();
+            meta.iconUrl = AppStreamHelpers::appStreamIconSource(component);
+            if (meta.iconUrl.startsWith(QStringLiteral("image://")))
+                meta.iconUrl.clear();   // tema simgesi yerine Flathub simgesi
+            const QString license = component.projectLicense();
+            meta.openSource = !license.isEmpty() && !license.contains(QStringLiteral("LicenseRef-proprietary"));
+            next.insert(id, meta);
+        }
+        qInfo() << "FLATHUB APPSTREAM LOADED:" << next.size();
+        if (next.isEmpty())
+            return;
+        m_flathubMeta = std::move(next);
+        m_flathubMetaFile = file;
+        schedule(false, false, true, false);
+    });
+    pool->loadAsync();
+#endif
 }
 
 void UnifiedCatalogFeeder::schedule(bool roAsd, bool fedora, bool flathub, bool installed)
@@ -347,7 +437,20 @@ void UnifiedCatalogFeeder::syncFlathub()
         entry.name = row.value(QStringLiteral("name")).toString();
         entry.version = row.value(QStringLiteral("version")).toString();
         entry.iconUrl = flathubIconUrl(entry.id);
-        // remote-ls kategori, özet ve lisans vermez; bu alanlar boş kalır.
+        // remote-ls kategori, özet ve lisans vermez: Flathub AppStream verisinden doldurulur.
+        const auto meta = m_flathubMeta.constFind(entry.id);
+        if (meta != m_flathubMeta.cend()) {
+            if (!meta->name.isEmpty())
+                entry.name = meta->name;
+            entry.summary = meta->summary;
+            entry.description = meta->description;
+            entry.developer = meta->developer;
+            entry.categories = meta->categories;
+            entry.screenshotCount = meta->screenshotCount;
+            entry.openSource = meta->openSource;
+            if (!meta->iconUrl.isEmpty())
+                entry.iconUrl = meta->iconUrl;
+        }
         entries.append(entry);
     }
     m_target->setSourceEntries(QStringLiteral("flathub"), entries);
