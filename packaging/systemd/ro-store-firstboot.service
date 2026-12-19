@@ -1,0 +1,22 @@
+[Unit]
+Description=Ro-Store ilk açılış uygulama kurulumu
+Documentation=https://github.com/Project-Ro-ASD/Ro-Store
+# Plasma Setup'ın Tercihler sayfasında seçilen uygulamaları kurar ve yerine başka uygulama
+# kurulduysa Firefox/LibreOffice'i kaldırır. Ağı kendisi de bekler, ağ yoksa hiçbir şey
+# kaldırmaz; yarıda kalırsa sonraki açılışta sürer.
+ConditionPathExists=/etc/plasma-setup-done
+ConditionPathExists=!/var/lib/ro-store/firstboot/finished
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/ro-store/ro-store-firstboot
+# Bitince etkin kalır: path birimi aynı açılışta yeniden tetiklemez. 1: okunamayan seçim ya da
+# katalog (günlüğe yazılır, "finished" işareti yine bırakılır).
+RemainAfterExit=yes
+SuccessExitStatus=1
+StateDirectory=ro-store/firstboot
+StateDirectoryMode=0755
+Nice=5
+TimeoutStopSec=5min

@@ -1,1 +1,2 @@
 enable ro-store-update-check.timer
+enable ro-store-firstboot-notify.service

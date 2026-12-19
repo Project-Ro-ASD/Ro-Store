@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RoStore
-    VERSION 1.4.1
+    VERSION 1.5.0
     DESCRIPTION "Ro-ASD application store"
     HOMEPAGE_URL "https://github.com/Project-Ro-ASD/Ro-Store"
     LANGUAGES CXX
@@ -99,7 +99,26 @@ qt_add_executable(ro-store
     src/UpdateWatcher.cpp
     src/FirmwareManager.h
     src/FirmwareManager.cpp
+    src/firstboot/Firstboot.h
+    src/firstboot/Firstboot.cpp
+    src/firstboot/FirstbootStatus.h
+    src/firstboot/FirstbootStatus.cpp
+    src/firstboot/FirstbootSession.h
+    src/firstboot/FirstbootSession.cpp
+    src/firstboot/DefaultApps.h
+    src/firstboot/DefaultApps.cpp
 )
+
+# İlk açılış uygulama kurulumu (root servis, Plasma Setup Tercihler sayfasının seçimi).
+qt_add_executable(ro-store-firstboot
+    src/firstboot/Firstboot.h
+    src/firstboot/Firstboot.cpp
+    src/firstboot/FirstbootInstaller.h
+    src/firstboot/FirstbootInstaller.cpp
+    src/firstboot/FirstbootServiceMain.cpp
+)
+target_include_directories(ro-store-firstboot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ro-store-firstboot PRIVATE Qt6::Core)
 
 qt_add_executable(ro-store-repo-helper
     src/helpers/RepoHelper.cpp
@@ -158,6 +177,7 @@ qt_add_qml_module(ro-store
         qml/components/FlatpakScreenshotViewer.qml
         qml/components/FlatpakOperationPanel.qml
         qml/components/DownloadQueueCard.qml
+        qml/components/FirstbootCard.qml
         qml/components/SidebarNav.qml
         qml/components/ProgressRing.qml
         qml/components/AppTile.qml
@@ -237,9 +257,29 @@ install(TARGETS ro-store
 )
 
 install(
-    TARGETS ro-store-repo-helper
+    TARGETS ro-store-repo-helper ro-store-firstboot
     RUNTIME DESTINATION
         ${CMAKE_INSTALL_LIBEXECDIR}/ro-store
+)
+
+# Plasma Setup Tercihler sayfasının okuduğu katalog ve simgeleri (sözleşme v1).
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/firstboot/catalog-v1.json
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ro-store/firstboot
+)
+install(DIRECTORY
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/firstboot/icons
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ro-store/firstboot
+)
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-firstboot.path
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-firstboot.service
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system
+)
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/80-ro-store-system.preset
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system-preset
+    RENAME 80-ro-store.preset
 )
 
 install(
@@ -264,6 +304,7 @@ install(FILES
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.service
     ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-update-check.timer
+    ${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd/ro-store-firstboot-notify.service
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user
 )
 
@@ -455,6 +496,19 @@ if(BUILD_TESTING)
         RO_STORE_TEST_FAKE_RPM="${CMAKE_CURRENT_SOURCE_DIR}/tests/navigation/fake_rpm.py"
         RO_STORE_TEST_INTROSPECTION="${CMAKE_CURRENT_SOURCE_DIR}/docs/navigation/org.projectro.RoStore.Navigation1.xml")
     target_link_libraries(ro-store-navigation-test PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
+    qt_add_executable(ro-store-firstboot-test
+        tests/firstboot/test_firstboot.cpp
+        src/firstboot/Firstboot.cpp
+        src/firstboot/FirstbootInstaller.cpp
+        src/firstboot/FirstbootStatus.cpp
+        src/firstboot/DefaultApps.cpp
+    )
+    target_include_directories(ro-store-firstboot-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(ro-store-firstboot-test PRIVATE
+        RO_STORE_TEST_CATALOG="${CMAKE_CURRENT_SOURCE_DIR}/packaging/firstboot/catalog-v1.json")
+    target_link_libraries(ro-store-firstboot-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME firstboot COMMAND ro-store-firstboot-test)
+
     find_program(RO_STORE_DBUS_RUN_SESSION dbus-run-session)
     if(RO_STORE_DBUS_RUN_SESSION)
         add_test(NAME navigation
