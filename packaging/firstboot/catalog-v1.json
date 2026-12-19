@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "id": "browser",
+      "defaultHandler": true,
+      "apps": [
+        {
+          "id": "firefox",
+          "name": "Firefox",
+          "icon": "icons/org.mozilla.firefox.png",
+          "rpm": "firefox",
+          "preinstalled": true,
+          "remove": ["firefox", "firefox-*"],
+          "desktop": "org.mozilla.firefox.desktop"
+        },
+        {
+          "id": "google-chrome",
+          "name": "Google Chrome",
+          "icon": "icons/com.google.Chrome.png",
+          "flatpak": "com.google.Chrome",
+          "desktop": "com.google.Chrome.desktop"
+        },
+        {
+          "id": "brave",
+          "name": "Brave",
+          "icon": "icons/com.brave.Browser.png",
+          "flatpak": "com.brave.Browser",
+          "desktop": "com.brave.Browser.desktop"
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "apps": [
+        {
+          "id": "spotify",
+          "name": "Spotify",
+          "icon": "icons/com.spotify.Client.png",
+          "flatpak": "com.spotify.Client"
+        },
+        {
+          "id": "cider",
+          "name": "Cider",
+          "icon": "icons/sh.cider.Cider.png",
+          "flatpak": "sh.cider.Cider"
+        },
+        {
+          "id": "audiotube",
+          "name": "AudioTube",
+          "icon": "icons/org.kde.audiotube.png",
+          "rpm": "audiotube",
+          "flatpak": "org.kde.audiotube"
+        }
+      ]
+    },
+    {
+      "id": "chat",
+      "apps": [
+        {
+          "id": "telegram",
+          "name": "Telegram",
+          "icon": "icons/org.telegram.desktop.png",
+          "flatpak": "org.telegram.desktop"
+        },
+        {
+          "id": "discord",
+          "name": "Discord",
+          "icon": "icons/com.discordapp.Discord.png",
+          "flatpak": "com.discordapp.Discord"
+        },
+        {
+          "id": "signal",
+          "name": "Signal",
+          "icon": "icons/org.signal.Signal.png",
+          "flatpak": "org.signal.Signal"
+        }
+      ]
+    },
+    {
+      "id": "ai",
+      "apps": [
+        {
+          "id": "sentinel",
+          "name": "Sentinel",
+          "icon": "icons/dev.sentinel.Sentinel.svg",
+          "rpm": "sentinel-desktop",
+          "available": false
+        },
+        {
+          "id": "opencode",
+          "name": "OpenCode",
+          "icon": "icons/ai.opencode.opencode.png",
+          "flatpak": "ai.opencode.opencode"
+        },
+        {
+          "id": "jan",
+          "name": "Jan",
+          "icon": "icons/ai.jan.Jan.png",
+          "flatpak": "ai.jan.Jan"
+        }
+      ]
+    },
+    {
+      "id": "office",
+      "defaultHandler": true,
+      "apps": [
+        {
+          "id": "libreoffice",
+          "name": "LibreOffice",
+          "icon": "icons/org.libreoffice.LibreOffice.png",
+          "rpm": "libreoffice",
+          "preinstalled": true,
+          "remove": ["libreoffice", "libreoffice-*"],
+          "desktop": {
+            "document": "libreoffice-writer.desktop",
+            "spreadsheet": "libreoffice-calc.desktop",
+            "presentation": "libreoffice-impress.desktop"
+          }
+        },
+        {
+          "id": "onlyoffice",
+          "name": "ONLYOFFICE",
+          "icon": "icons/org.onlyoffice.desktopeditors.png",
+          "flatpak": "org.onlyoffice.desktopeditors",
+          "desktop": {
+            "document": "org.onlyoffice.desktopeditors.desktop",
+            "spreadsheet": "org.onlyoffice.desktopeditors.desktop",
+            "presentation": "org.onlyoffice.desktopeditors.desktop"
+          }
+        },
+        {
+          "id": "calligra",
+          "name": "Calligra",
+          "icon": "icons/org.kde.calligra.png",
+          "rpm": "calligra",
+          "flatpak": "org.kde.calligra",
+          "desktop": {
+            "document": "org.kde.calligra.words.desktop",
+            "spreadsheet": "org.kde.calligra.sheets.desktop",
+            "presentation": "org.kde.calligra.stage.desktop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "games",
+      "apps": [
+        {
+          "id": "steam",
+          "name": "Steam",
+          "icon": "icons/com.valvesoftware.Steam.png",
+          "flatpak": "com.valvesoftware.Steam"
+        },
+        {
+          "id": "lutris",
+          "name": "Lutris",
+          "icon": "icons/net.lutris.Lutris.png",
+          "rpm": "lutris",
+          "flatpak": "net.lutris.Lutris"
+        },
+        {
+          "id": "heroic",
+          "name": "Heroic",
+          "icon": "icons/com.heroicgameslauncher.hgl.png",
+          "flatpak": "com.heroicgameslauncher.hgl"
+        }
+      ]
+    }
+  ]
+}

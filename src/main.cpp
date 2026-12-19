@@ -26,6 +26,8 @@
 #include "Notifier.h"
 #include "OfflineOutcome.h"
 #include "UpdateWatcher.h"
+#include "firstboot/FirstbootSession.h"
+#include "firstboot/FirstbootStatus.h"
 #include "navigation/LinkRouter.h"
 #include "QaMode.h"
 #include "CatalogModel.h"
@@ -199,6 +201,22 @@ int runUpdateCheck(int argc, char *argv[])
     return app.exec();
 }
 
+// ro-store --firstboot: ilk girişte systemd kullanıcı birimi (ro-store-firstboot.service)
+// başlatır. Root servisinin kurulum ilerlemesini bildirir, bitince varsayılan uygulamaları
+// ayarlar; ayrıntı firstboot/FirstbootSession.h'de.
+int runFirstbootSession(int argc, char *argv[])
+{
+    if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    QGuiApplication::setDesktopFileName(kDesktopId);
+    QGuiApplication::setApplicationDisplayName(AppDisplayName::current());
+    FirstbootSession session;
+    session.start();
+    return app.exec();
+}
+
 QString argumentValue(const QStringList &args, const QString &name)
 {
     const int index = args.indexOf(name);
@@ -211,6 +229,8 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; ++i) {
         if (qstrcmp(argv[i], "--check-updates") == 0)
             return runUpdateCheck(argc, argv);
+        if (qstrcmp(argv[i], "--firstboot") == 0)
+            return runFirstbootSession(argc, argv);
     }
 
     QApplication app(argc, argv);
@@ -261,6 +281,9 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance(
         "RoStore", 1, 0, "Notifier", &notifier
     );
+    // Kurulum sihirbazında seçilen uygulamaların ilk açılış kurulumu (kenar çubuğu kartı).
+    FirstbootStatus firstbootStatus;
+    qmlRegisterSingletonInstance("RoStore", 1, 0, "FirstbootStatus", &firstbootStatus);
     // Bildirimden gelen "--section updates" gibi istekler (bkz. runUpdateCheck).
     const QString startSection = argumentValue(args, QStringLiteral("--section"));
 

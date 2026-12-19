@@ -40,3 +40,18 @@ Action=Popup
 Name=Güncellemeler kurulamadı
 Comment=Yeniden başlatmada uygulanan güncellemeler hata verdi
 Action=Popup
+
+[Event/ilkKurulum]
+Name=İlk kurulum sürüyor
+Comment=Kurulum sihirbazında seçilen uygulamalar arka planda kuruluyor
+Action=Popup
+
+[Event/ilkKurulumTamamlandi]
+Name=İlk kurulum tamamlandı
+Comment=Kurulum sihirbazında seçilen uygulamaların hepsi kuruldu
+Action=Popup
+
+[Event/ilkKurulumSorunlu]
+Name=İlk kurulumda sorun var
+Comment=Seçilen uygulamalardan bazıları kurulamadı ya da eskisi kaldırılmadı
+Action=Popup

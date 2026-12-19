@@ -26,6 +26,11 @@
   </developer>
 
   <releases>
+    <release version="1.5.0" date="2026-12-19">
+      <description>
+        <p>Install the applications chosen in the setup wizard after the first boot, show the progress, and make the chosen browser and office suite the defaults.</p>
+      </description>
+    </release>
     <release version="1.4.1" date="2026-12-18">
       <description>
         <p>Fix an empty application catalog, install without a password prompt for each package, search in all sources, and install from a system-wide Flathub.</p>

@@ -1,0 +1,17 @@
+[Unit]
+Description=Ro-Store ilk kurulum bildirimi ve varsayılan uygulamalar
+Documentation=https://github.com/Project-Ro-ASD/Ro-Store
+After=graphical-session.target
+PartOf=graphical-session.target
+# Kullanıcı başına bir kez: sihirbazla kurulan sistemlerde, sonuç bildirilene kadar.
+ConditionPathExists=/etc/plasma-setup-done
+ConditionPathExists=!%S/ro-store/firstboot-done
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/ro-store --firstboot
+# Yalnız okur ve bildirir; kurulumu root servisi (ro-store-firstboot.service) yapar.
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

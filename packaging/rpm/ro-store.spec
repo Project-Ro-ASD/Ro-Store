@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.4.1
+Version:        1.5.0
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -59,18 +59,30 @@ desktop-file-validate build/org.projectro.RoStore.desktop
 appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %post
-%systemd_user_post ro-store-update-check.timer
+%systemd_post ro-store-firstboot.path
+%systemd_user_post ro-store-update-check.timer ro-store-firstboot-notify.service
 
 %preun
-%systemd_user_preun ro-store-update-check.timer
+%systemd_preun ro-store-firstboot.path ro-store-firstboot.service
+%systemd_user_preun ro-store-update-check.timer ro-store-firstboot-notify.service
+
+%postun
+# İlk açılış kurulumu güncellemede yeniden başlatılmaz (yarıda kalan dnf işlemi olmasın).
+%systemd_postun ro-store-firstboot.path ro-store-firstboot.service
 
 %files
 %license LICENSE
-%doc docs/releases/v1.4.1.md
+%doc docs/releases/v1.5.0.md
 %doc docs/navigation/README.md
 %doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
 %{_libexecdir}/ro-store/ro-store-repo-helper
+%{_libexecdir}/ro-store/ro-store-firstboot
+%dir %{_datadir}/ro-store
+%{_datadir}/ro-store/firstboot/
+%{_unitdir}/ro-store-firstboot.path
+%{_unitdir}/ro-store-firstboot.service
+%{_presetdir}/80-ro-store.preset
 %{_datadir}/applications/org.projectro.RoStore.desktop
 %dir %{_datadir}/plasma
 %dir %{_datadir}/plasma/systemsettings
@@ -81,11 +93,19 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/knotifications6/org.projectro.RoStore.notifyrc
 %{_userunitdir}/ro-store-update-check.service
 %{_userunitdir}/ro-store-update-check.timer
+%{_userunitdir}/ro-store-firstboot-notify.service
 %{_userpresetdir}/80-ro-store.preset
 %{_datadir}/polkit-1/actions/org.projectro.RoStore.repository.policy
 %{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Sat Dec 19 2026 Project Ro-ASD - 1.5.0-1
+- Install the applications chosen on the Plasma Setup Preferences page after setup:
+  ship the first-boot catalog and icons, add the ro-store-firstboot system service
+  (RPM from the official repositories first, otherwise system Flathub; Firefox and
+  LibreOffice are removed only after a replacement is installed and only when dnf
+  removes nothing else), show the progress in Ro-Store and in a notification, and
+  make the chosen browser and office suite the user's defaults.
 * Fri Dec 18 2026 Project Ro-ASD - 1.4.1-1
 - Require libdnf5-plugin-appstream and appstream-data: the Fedora catalog was empty
   without PackageKit. Reload the catalog when its data arrives; find installed apps

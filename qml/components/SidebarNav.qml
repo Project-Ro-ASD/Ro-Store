@@ -250,6 +250,12 @@ Rectangle {
             visible: categoryList.count === 0
         }
 
+        FirstbootCard {
+            Layout.fillWidth: true
+            Layout.topMargin: RoTokens.spaceSm
+            onClicked: nav.sectionRequested("installed")
+        }
+
         DownloadQueueCard {
             Layout.fillWidth: true
             Layout.topMargin: RoTokens.spaceSm

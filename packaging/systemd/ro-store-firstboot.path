@@ -1,0 +1,13 @@
+[Unit]
+Description=Ro-Store ilk açılış uygulama kurulumu: kurulum sihirbazının bitmesini bekler
+Documentation=https://github.com/Project-Ro-ASD/Ro-Store
+# Plasma Setup Bitir'de /etc/plasma-setup-done dosyasını yazar. İş bittikten (ya da yapılacak
+# iş olmadığı anlaşıldıktan) sonra servis "finished" işareti bırakır ve bu birim bir daha başlamaz.
+ConditionPathExists=!/var/lib/ro-store/firstboot/finished
+
+[Path]
+PathExists=/etc/plasma-setup-done
+Unit=ro-store-firstboot.service
+
+[Install]
+WantedBy=paths.target
