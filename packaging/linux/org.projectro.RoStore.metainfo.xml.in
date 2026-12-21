@@ -26,6 +26,11 @@
   </developer>
 
   <releases>
+    <release version="1.5.1" date="2026-12-22">
+      <description>
+        <p>Install the applications chosen in the setup wizard on systems installed from the live image.</p>
+      </description>
+    </release>
     <release version="1.5.0" date="2026-12-19">
       <description>
         <p>Install the applications chosen in the setup wizard after the first boot, show the progress, and make the chosen browser and office suite the defaults.</p>

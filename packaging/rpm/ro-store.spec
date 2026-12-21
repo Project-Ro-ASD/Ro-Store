@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           ro-store
-Version:        1.5.0
+Version:        1.5.1
 Release:        %{?ro_release}%{!?ro_release:1}%{?dist}
 Summary:        Ro-ASD application store
 License:        GPL-3.0-or-later
@@ -72,7 +72,7 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 
 %files
 %license LICENSE
-%doc docs/releases/v1.5.0.md
+%doc docs/releases/v1.5.1.md
 %doc docs/navigation/README.md
 %doc docs/navigation/org.projectro.RoStore.Navigation1.xml
 %{_bindir}/ro-store
@@ -99,6 +99,11 @@ appstreamcli validate --no-net build/org.projectro.RoStore.metainfo.xml
 %{_datadir}/dbus-1/services/org.projectro.RoStore.service
 
 %changelog
+* Tue Dec 22 2026 Project Ro-ASD - 1.5.1-1
+- First boot: do not run in the live session, and mark an empty selection as finished
+  only when the setup wizard has really completed; the installer copied the live
+  marker, so the chosen applications were never installed
+
 * Sat Dec 19 2026 Project Ro-ASD - 1.5.0-1
 - Install the applications chosen on the Plasma Setup Preferences page after setup:
   ship the first-boot catalog and icons, add the ro-store-firstboot system service
