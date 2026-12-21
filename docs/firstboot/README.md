@@ -60,6 +60,13 @@ Dosya root olmayan bir kullanıcıya ait olduğu için servis şunlara uyar:
 işaretini bırakır; ondan sonra path birimi de başlamaz. Yarıda kalırsa (ağ
 yok, kapatıldı) sonraki açılışta sürer.
 
+Canlı ISO'da birimler çalışmaz (`ConditionKernelCommandLine=!rd.live.image`):
+`livesys-kde` orada `/etc/plasma-setup-done` dosyasını sihirbaz olmadan, boş
+oluşturur ve ro-Installer canlı sistemin `/var` dizinini diske kopyalar. Seçim
+dosyası yoksa `finished` yalnız `/etc/plasma-setup-done` dosyasını sihirbaz
+yazdıysa ("Plasma Setup completed …") bırakılır: kullanıcı hiçbir şey
+seçmemiştir ve servis bir daha çalışmaz. Dosya boşsa servis iz bırakmadan çıkar.
+
 1. Ağı bekler (`nmcli networking connectivity`).
 2. Her uygulamayı kurar:
    - Önce zaten kurulu mu diye bakar.

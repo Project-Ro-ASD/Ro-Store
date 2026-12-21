@@ -49,6 +49,12 @@ QString setupDonePath()
     return QStringLiteral("/etc/plasma-setup-done");
 }
 
+bool setupCompletedByWizard(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) && file.read(64).startsWith("Plasma Setup completed");
+}
+
 bool plainId(const QString &id)
 {
     static const QRegularExpression pattern(QStringLiteral("^[a-z0-9][a-z0-9._-]{0,63}$"));

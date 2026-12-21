@@ -505,7 +505,8 @@ if(BUILD_TESTING)
     )
     target_include_directories(ro-store-firstboot-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(ro-store-firstboot-test PRIVATE
-        RO_STORE_TEST_CATALOG="${CMAKE_CURRENT_SOURCE_DIR}/packaging/firstboot/catalog-v1.json")
+        RO_STORE_TEST_CATALOG="${CMAKE_CURRENT_SOURCE_DIR}/packaging/firstboot/catalog-v1.json"
+        RO_STORE_TEST_UNITS="${CMAKE_CURRENT_SOURCE_DIR}/packaging/systemd")
     target_link_libraries(ro-store-firstboot-test PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME firstboot COMMAND ro-store-firstboot-test)
 

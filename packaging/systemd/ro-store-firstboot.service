@@ -4,6 +4,9 @@ Documentation=https://github.com/Project-Ro-ASD/Ro-Store
 # Plasma Setup'ın Tercihler sayfasında seçilen uygulamaları kurar ve yerine başka uygulama
 # kurulduysa Firefox/LibreOffice'i kaldırır. Ağı kendisi de bekler, ağ yoksa hiçbir şey
 # kaldırmaz; yarıda kalırsa sonraki açılışta sürer.
+# Canlı ISO'da çalışmaz: livesys orada /etc/plasma-setup-done'ı sihirbaz olmadan oluşturur ve
+# ro-Installer canlı sistemin /var'ını diske kopyalar (beta denetimi B-26).
+ConditionKernelCommandLine=!rd.live.image
 ConditionPathExists=/etc/plasma-setup-done
 ConditionPathExists=!/var/lib/ro-store/firstboot/finished
 Wants=network-online.target

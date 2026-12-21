@@ -4,6 +4,8 @@ Documentation=https://github.com/Project-Ro-ASD/Ro-Store
 After=graphical-session.target
 PartOf=graphical-session.target
 # Kullanıcı başına bir kez: sihirbazla kurulan sistemlerde, sonuç bildirilene kadar.
+# Canlı ISO'da çalışmaz (bkz. ro-store-firstboot.path).
+ConditionKernelCommandLine=!rd.live.image
 ConditionPathExists=/etc/plasma-setup-done
 ConditionPathExists=!%S/ro-store/firstboot-done
 
