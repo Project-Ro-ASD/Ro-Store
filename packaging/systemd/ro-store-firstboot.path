@@ -3,6 +3,9 @@ Description=Ro-Store ilk açılış uygulama kurulumu: kurulum sihirbazının bi
 Documentation=https://github.com/Project-Ro-ASD/Ro-Store
 # Plasma Setup Bitir'de /etc/plasma-setup-done dosyasını yazar. İş bittikten (ya da yapılacak
 # iş olmadığı anlaşıldıktan) sonra servis "finished" işareti bırakır ve bu birim bir daha başlamaz.
+# Canlı ISO'da çalışmaz: livesys orada /etc/plasma-setup-done'ı sihirbaz olmadan oluşturur ve
+# ro-Installer canlı sistemin /var'ını diske kopyalar (beta denetimi B-26).
+ConditionKernelCommandLine=!rd.live.image
 ConditionPathExists=!/var/lib/ro-store/firstboot/finished
 
 [Path]

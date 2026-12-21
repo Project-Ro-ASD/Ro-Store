@@ -147,6 +147,7 @@ InstallerOptions options(const QTemporaryDir &dir)
     result.catalogPath = catalogPath();
     result.selectionPath = dir.filePath(QStringLiteral("selection-v1.json"));
     result.stateDir = dir.filePath(QStringLiteral("state"));
+    result.setupDoneFile = dir.filePath(QStringLiteral("plasma-setup-done"));
     result.networkPollMs = 1;
     result.retryDelaysMs = {1, 1};
     return result;
@@ -446,10 +447,49 @@ private slots:
         QCOMPARE(progressTitle(status), QStringLiteral("İlk kurulum: bağlantı bekleniyor"));
     }
 
+    // B-26: canlı oturumda livesys boş plasma-setup-done oluşturur, seçim yoktur; /var diske
+    // kopyalanır. Kurulu sistemde sihirbazın yazdığı seçim yine de kurulmalı.
+    void liveSessionDoesNotBlockInstalledSystem()
+    {
+        QTemporaryDir dir;
+        const InstallerOptions opts = options(dir);
+        const QDir state(opts.stateDir);
+        FakeSystem system;
+        FakeRunner runner;
+        runner.handler = [&system](const QString &p, const QStringList &a) { return system.handle(p, a); };
+
+        QVERIFY(writeFile(opts.setupDoneFile, ""));
+        Installer live(opts, runner, [](int) {});
+        QCOMPARE(live.run(), int(Installer::Finished));
+        QVERIFY(!QFileInfo::exists(state.filePath(finishedFileName())));
+        QVERIFY(!QFileInfo::exists(state.filePath(statusFileName())));
+        QVERIFY(runner.calls.isEmpty());
+
+        QVERIFY(writeFile(opts.setupDoneFile, "Plasma Setup completed at 2026-12-21T12:00:00Z\n"));
+        QVERIFY(writeFile(opts.selectionPath,
+                          json(selection({entry(QStringLiteral("brave"), QStringLiteral("browser"))}, {}, {}))));
+        Installer installed(opts, runner, [](int) {});
+        QCOMPARE(installed.run(), int(Installer::Finished));
+        QCOMPARE(installed.status().installed(), 1);
+        QVERIFY(QFileInfo::exists(state.filePath(finishedFileName())));
+    }
+
+    void unitsSkipTheLiveSession()
+    {
+        for (const QString &unit : {QStringLiteral("ro-store-firstboot.path"),
+                                    QStringLiteral("ro-store-firstboot.service"),
+                                    QStringLiteral("ro-store-firstboot-notify.service")}) {
+            QFile file(QStringLiteral(RO_STORE_TEST_UNITS "/") + unit);
+            QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(unit));
+            QVERIFY2(file.readAll().contains("\nConditionKernelCommandLine=!rd.live.image\n"), qPrintable(unit));
+        }
+    }
+
     void installerWithoutSelectionFinishes()
     {
         QTemporaryDir dir;
         const InstallerOptions opts = options(dir);
+        QVERIFY(writeFile(opts.setupDoneFile, "Plasma Setup completed at 2026-12-21T12:00:00Z\n"));
         FakeRunner runner;
         Installer installer(opts, runner, [](int) {});
         QCOMPARE(installer.run(), int(Installer::Finished));

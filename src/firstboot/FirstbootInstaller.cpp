@@ -345,6 +345,12 @@ int Installer::run()
     QJsonObject selection;
     switch (readSelection(m_options.selectionPath, &selection, &error)) {
     case SelectionRead::Missing:
+        // "Bir şey seçilmedi" yalnız sihirbaz gerçekten bittiyse kesindir. Değilse iz bırakmadan
+        // çık: "finished" kalıcıdır ve sonradan gelecek seçimin kurulmasını engellerdi.
+        if (!setupCompletedByWizard(m_options.setupDoneFile)) {
+            log(QStringLiteral("seçim dosyası yok ve kurulum sihirbazı tamamlanmamış: iş yok"));
+            return Finished;
+        }
         log(QStringLiteral("seçim dosyası yok: kullanıcı bir şey seçmedi"));
         return finish(QStringLiteral("nothing"), Finished);
     case SelectionRead::Rejected:

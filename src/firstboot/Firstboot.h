@@ -30,6 +30,9 @@ QString defaultStateDir();
 QString statusFileName();     // status-v1.json
 QString finishedFileName();   // finished
 QString setupDonePath();      // /etc/plasma-setup-done
+// Dosyayı sihirbaz mı yazdı ("Plasma Setup completed at ...")? livesys (canlı ISO) ve paket
+// betikleri aynı dosyayı boş oluşturur; o zaman kullanıcı seçim yapma fırsatı bulmamıştır.
+bool setupCompletedByWizard(const QString &path);
 
 // ^[a-z0-9][a-z0-9._-]{0,63}$ (sihirbazla aynı desen).
 bool plainId(const QString &id);

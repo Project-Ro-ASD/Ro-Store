@@ -34,6 +34,7 @@ struct InstallerOptions {
     QString catalogPath = defaultCatalogPath();
     QString selectionPath = defaultSelectionPath();
     QString stateDir = defaultStateDir();
+    QString setupDoneFile = setupDonePath();
     // Kuru çalıştırma: sorgular ve dnf çözümü gerçek, kurma/kaldırma komutları yalnız yazılır.
     bool dryRun = false;
     int networkPollMs = 20 * 1000;
